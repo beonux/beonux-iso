@@ -11,7 +11,7 @@ run_bench() {
     t0=$(python3 -c 'import time; print(time.perf_counter())')
     "$@"
     t1=$(python3 -c 'import time; print(time.perf_counter())')
-    python3 -c "ms=(float('$t1')-float('$t0'))*1000; print(f'  ${label:<34} {ms:8.1f} ms'); assert ms < 30000"
+    python3 -c 'import sys; ms=(float(sys.argv[2])-float(sys.argv[1]))*1000; print(f"  {sys.argv[3]:<34} {ms:8.1f} ms"); assert ms < 30000' "$t0" "$t1" "$label"
 }
 
 run_bench "check-readme.py" bash -c 'python3 scripts/check-readme.py >/dev/null'
