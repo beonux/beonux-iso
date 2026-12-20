@@ -35,15 +35,15 @@ theorem cmpNat_refl (a : Nat) : cmpNat a a = Ordering.eq := by
 
 /-- `cmpVersion` is reflexive. -/
 theorem cmpVersion_refl : ∀ v : List Nat, cmpVersion v v = Ordering.eq
-  | [] => rfl
+  | [] => by simp [cmpVersion]
   | a :: as => by simp [cmpVersion, cmpNat_refl, cmpVersion_refl as]
 
 /-- Rollover ordering: `0.0.999 < 0.1.0`. -/
 theorem version_minor_rollover : cmpVersion [0, 0, 999] [0, 1, 0] = Ordering.lt := by
-  decide
+  simp [cmpVersion, cmpNat]
 
 /-- Rollover ordering: `0.999.999 < 1.0.0`. -/
 theorem version_major_rollover : cmpVersion [0, 999, 999] [1, 0, 0] = Ordering.lt := by
-  decide
+  simp [cmpVersion, cmpNat]
 
 end BeonuxIsoProofs

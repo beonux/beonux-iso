@@ -4,3 +4,4 @@ out/
 *.sig
 *.swp
 .DS_Store
+proofs/.lake/

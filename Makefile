@@ -35,3 +35,11 @@ bench:
 .PHONY: coverage
 coverage:
 	@bash scripts/coverage.sh
+
+.PHONY: lean
+lean:
+	@PATH="$$HOME/.elan/bin:$$PATH" bash -c 'cd proofs && lake build'
+
+.PHONY: telemetry
+telemetry:
+	@python3 scripts/observability.py
