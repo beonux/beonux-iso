@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Launch Niri + Beonux Shell in the ephemeral live session and open the Beonux Installer
+set -euo pipefail
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=niri
+export DMS_SHELL_DIR=/usr/share/beonux/shell
+export QT_ICON_THEME=beonux-dark
+export XDG_ICON_THEME=beonux-dark
+export QS_ICON_THEME=beonux-dark
+
+mkdir -p "${HOME}/.config/niri" "${HOME}/.config/dms" "${HOME}/.config/kitty"
+[ -f "${HOME}/.config/niri/config.kdl" ] || cp -f /usr/share/beonux/niri/config.kdl "${HOME}/.config/niri/config.kdl"
+[ -f "${HOME}/.config/dms/settings.json" ] || cp -f /usr/share/beonux/dms/settings.json "${HOME}/.config/dms/settings.json"
+[ -f "${HOME}/.config/kitty/kitty.conf" ] || cp -f /usr/share/beonux/kitty/kitty.conf "${HOME}/.config/kitty/kitty.conf"
+
+if ! grep -q "beonux-install" "${HOME}/.config/niri/config.kdl"; then
+    cat >>"${HOME}/.config/niri/config.kdl" <<'EOF'
+
+// Live ISO: launch Beonux Installer automatically in a Dusk-themed terminal
+spawn-at-startup "kitty" "--title" "Install Beonux" "/usr/local/bin/beonux-install"
+EOF
+fi
+
+exec niri-session
