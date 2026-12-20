@@ -46,6 +46,8 @@ bluez-utils
 sudo-rs
 uutils-coreutils
 curl
+python
+llama.cpp
 zstd
 gnupg
 parted

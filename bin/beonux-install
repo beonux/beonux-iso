@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # beonux-install: Beonux Desktop Edition Online Installer (Dusk & Porcelain TUI)
 # Supports x86-64-v3 (e.g. MacBook Air 2019), x86-64-v4, and znver4 (e.g. Geekom A9).
-# Installs Niri + Beonux Shell with verified SHA256SUMS and LUKS2 + TPM2 on first boot.
+# Installs Niri + Beonux Shell with verified SHA256SUMS.
 set -euo pipefail
 
 REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-iso/releases/latest/download}"
@@ -121,4 +121,4 @@ run_priv partprobe "$TARGET_DISK" 2>/dev/null || true
 echo ""
 printf '%b%b=== Beonux Installed Successfully ===%b\n' "$C_OK" "$C_BOLD" "$C_RESET"
 echo "Remove the USB drive and reboot."
-echo "First boot creates your administrator account, expands encrypted LUKS2 storage, and launches Niri + Beonux Shell."
+echo "Check the disk layout and encryption status before storing personal files."

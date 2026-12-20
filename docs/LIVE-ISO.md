@@ -1,30 +1,35 @@
-# Beonux Live & Install ISO (Desktop Edition)
+# Try the desktop before you install
 
-Beonux ships a bootable Arch-based live environment (`archiso`) that runs **Niri + Beonux Shell** completely in RAM without modifying any files on the host drive, and includes the **Beonux Online Installer** (`beonux-install`).
+The v0.0.1 branch contains a build recipe. Start in a disposable UEFI virtual machine with no physical disks attached. A 60-second start is the test target. Actual times depend on the USB device and computer.
 
-## Hardware & USB Preparation
+## Build the live image
 
-- **Minimum:** 3 GB RAM, 30 GB storage
-- **Recommended:** 8 GB RAM, 50 GB SSD/NVMe, stable internet connection (bare-metal installs are recommended over VMs)
-- **USB drive:** 8 GB+ USB flash drive
-- **Supported machines:** Broad x86-64-v3+ compatibility — including **Apple Intel MacBook Air 2019 (T2)** and **Geekom A9 (AMD Ryzen AI / Zen 5)**
+Use a disposable x86-64 Arch Linux builder with archiso, mkinitcpio-archiso, squashfs-tools, xorriso, GRUB, Git, Make and Python 3. Review the four checkouts before running a privileged build. From an empty directory, run
 
-## Live ISO Notes
-
-- **Session & kernels:** The live ISO boots directly into a **Wayland** session (`niri` + Beonux Shell) and bundles:
-  - `linux-cachyos` (Stable, default)
-  - `linux-t2` + `apple-bce-dkms-git` + `t2fanrd` (Apple Intel MacBook Air 2019 keyboard, trackpad, audio, NVMe)
-  - `linux-lts` (broad hardware fallback and `nomodeset` safe-graphics entry)
-- **CPU optimization:** The live ISO uses `x86-64-v3` baseline packages so it boots on both Apple Intel (2019) and AMD Zen 4/5. During installation, `beonux-install` detects the host CPU and selects `beonux-znver4`, `beonux-v4`, or `beonux-v3`.
-- **Flashing tools:** Rufus (Windows, **ISO image mode**), balenaEtcher (Windows/macOS/Linux), Ventoy, or `dd` on Linux.
-- **Verification:** Check the `.sha256` hash (`shasum -a 256 -c beonux-desktop-*.iso.sha256`) and verify the `.sig` file against the Beonux / CachyOS GPG key (`F3B607488DB35A47` for CachyOS-derived repos) before flashing.
-
-## Building from Source
-
-Install `archiso`, `mkinitcpio-archiso`, `git`, `squashfs-tools`, `xorriso`, and `grub`, then run:
-
-```bash
-sudo ./scripts/buildiso.sh -p desktop -v -w /tmp/beonux-archiso-work
+```sh
+for repo in beonux-iso beonux-settings beonux-shell; do
+    git clone --branch feat/v0.0.1 --recurse-submodules "https://github.com/beonux/$repo.git"
+done
+git clone https://github.com/beonux/beonux-icons.git
+make -C beonux-shell beonux-shell
+cd beonux-iso
+make check
+bash scripts/stage-desktop.sh .. "$(mktemp -d)"
+make iso
 ```
 
-Or via `make iso`. Output `.iso` and `.sha256` are written to `out/`.
+Record the four revisions. The staging step checks the shell overlay, both icon themes and the settings. The builder writes an ISO and checksum under `out/`. Check the digest against a trusted source before use. A checksum distributed beside the file detects accidental corruption. It cannot establish who published it.
+
+## Take a look around
+
+Boot the ISO. Close the installer terminal to explore. Try the launcher, open Kitty with **Super + Return** and Yazi with **Super + E**. Move between columns with **Super + H** and **Super + L**. Check Wi-Fi, sound, keyboard and display scaling before considering installation.
+
+The optional AI setup downloads a model and requests a local server. Skip it to test the base desktop and measure default sockets. Changes made during a live session may be lost at shutdown.
+
+## Installing erases the whole destination drive
+
+Back up your files and disconnect drives you want to keep. The live environment and the installed image are separate. The installer needs a network connection and a published matching image and checksum. Check the model, serial and size with `lsblk -o NAME,SIZE,MODEL,SERIAL,TRAN`. Run `beonux-install` only on a disposable target during this preview. Stop if you cannot identify the drive.
+
+The suggested CPU profile is a hint. Check all required CPU features. Use x86-64-v3 on compatible Intel or AMD hardware and znver4 for supported AMD Zen 4 or 5 systems. Test Intel Mac peripherals separately. Apple silicon is outside this build.
+
+Typing **YES** authorises replacement of the entire disk, including other operating systems. After flashing, remove the USB drive and reboot. Verify storage, encryption and boot recovery independently before entrusting personal files to the installation.

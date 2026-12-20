@@ -52,13 +52,7 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 cp -a "${ROOT_DIR}/archiso/." "${STAGE_DIR}/"
 mkdir -p "${STAGE_DIR}/airootfs/usr/share/beonux/shell" "${STAGE_DIR}/airootfs/usr/local/bin"
 
-# Sync Beonux settings (Niri, Dusk & Porcelain theme, Kitty) from sibling or upstream repo
-SETTINGS_DIR="${ROOT_DIR}/../beonux-settings"
-if [ -d "${SETTINGS_DIR}/usr/share/beonux" ]; then
-    cp -a "${SETTINGS_DIR}/usr/share/beonux/." "${STAGE_DIR}/airootfs/usr/share/beonux/"
-elif [ -d "${ROOT_DIR}/../beonux/mkosi.extra/usr/share/beonux" ]; then
-    cp -a "${ROOT_DIR}/../beonux/mkosi.extra/usr/share/beonux/." "${STAGE_DIR}/airootfs/usr/share/beonux/"
-fi
+bash "${ROOT_DIR}/scripts/stage-desktop.sh" "${ROOT_DIR}/.." "${STAGE_DIR}/airootfs"
 
 # Sync beonux-install from this repo and beonux-ctl if built in beonux-upgrade
 install -Dm0755 "${ROOT_DIR}/bin/beonux-install" "${STAGE_DIR}/airootfs/usr/local/bin/beonux-install"
