@@ -91,6 +91,16 @@ if [[ -n "$offline_images_dir" ]]; then
         printf 'Offline images directory %s is missing SHA256SUMS.\n' "$offline_images_dir" >&2
         exit 1
     fi
+    if [[ "${BEONUX_ALLOW_UNSIGNED_STAGE:-0}" != "1" ]]; then
+        has_sig=0
+        for sig in SHA256SUMS.sig SHA256SUMS.minisig SHA256SUMS.asc; do
+            [[ -f "$offline_images_dir/$sig" ]] && has_sig=1
+        done
+        if [[ "$has_sig" -ne 1 || ! -f "$offline_images_dir/beonux-release.pub" ]]; then
+            printf 'Offline images directory %s must include a release signature (SHA256SUMS.sig/.minisig/.asc) and beonux-release.pub.\n' "$offline_images_dir" >&2
+            exit 1
+        fi
+    fi
     mkdir -p "$dest/beonux/offline-images"
     cp -a "$offline_images_dir/." "$dest/beonux/offline-images/"
     if [[ -f "$offline_images_dir/beonux-release.pub" ]]; then

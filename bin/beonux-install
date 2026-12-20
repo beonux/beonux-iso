@@ -7,7 +7,7 @@ set -euo pipefail
 REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-src/releases/latest/download}"
 OFFLINE_DIR="${BEONUX_OFFLINE_DIR:-}"
 PUBKEY_FILE="${BEONUX_RELEASE_PUBKEY:-}"
-REQUIRE_SIGNATURE="${BEONUX_REQUIRE_SIGNATURE:-0}"
+REQUIRE_SIGNATURE="${BEONUX_REQUIRE_SIGNATURE:-1}"
 DRY_RUN=0
 DETECT_ONLY=0
 VALIDATE_DISK=""
@@ -41,7 +41,8 @@ Usage: beonux-install [OPTIONS]
   --validate-disk DEV    Verify target block device is an eligible unused whole disk and exit
   --offline-dir DIR      Install offline from local USB/directory containing SHA256SUMS + image
   --pubkey FILE          Release signing public key (PEM/minisign) used to authenticate SHA256SUMS
-  --require-signature    Fail unless SHA256SUMS passes cryptographic signature verification
+  --require-signature    Enforce cryptographic signature verification on SHA256SUMS (default)
+  --allow-unsigned       Dev-only opt-out: allow SHA-256 verification without a release signature
   --dry-run              Run preflight and manifest checks without writing to any disk
   --profile PROFILE      Override target profile (beonux-znver4 | beonux-v4 | beonux-v3)
   --disk DEVICE          Pre-select target block device (e.g. /dev/nvme0n1)
@@ -57,6 +58,7 @@ while [ $# -gt 0 ]; do
         --offline-dir) OFFLINE_DIR="${2:?--offline-dir requires a directory path}"; shift 2 ;;
         --pubkey) PUBKEY_FILE="${2:?--pubkey requires a file path}"; shift 2 ;;
         --require-signature) REQUIRE_SIGNATURE=1; shift ;;
+        --allow-unsigned) REQUIRE_SIGNATURE=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
         --profile) PROFILE="${2:?--profile requires a value}"; shift 2 ;;
         --disk) TARGET_DISK="${2:?--disk requires a device path}"; shift 2 ;;

@@ -156,17 +156,25 @@ class TestBeonuxISOTools(unittest.TestCase):
         )
 
         ok = subprocess.run(
-            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir)],
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--allow-unsigned"],
             capture_output=True, text=True, env=env,
         )
         self.assertEqual(ok.returncode, 0, ok.stderr)
         self.assertIn("Offline USB media", ok.stdout)
         self.assertIn("Offline USB image beonux-v3_0.0.1.raw.zst verified", ok.stdout)
 
-        # Tampering with offline image MUST fail verification
+        # Unsigned offline bundle MUST be rejected by default without --allow-unsigned
+        default_unsigned = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir)],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(default_unsigned.returncode, 0)
+        self.assertIn("signature or public key is missing", default_unsigned.stderr)
+
+        # Tampering with offline image MUST fail verification even with --allow-unsigned
         img.write_bytes(b"tampered-image")
         bad = subprocess.run(
-            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir)],
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--allow-unsigned"],
             capture_output=True, text=True, env=env,
         )
         self.assertNotEqual(bad.returncode, 0)
@@ -320,6 +328,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         offline_bundle = self.dir / "offline_bundle"
         offline_bundle.mkdir()
         (offline_bundle / "SHA256SUMS").write_text("0" * 64 + "  beonux-v3_0.0.1.raw.zst\n", encoding="utf-8")
+        (offline_bundle / "SHA256SUMS.sig").write_bytes(b"mock-sig")
         (offline_bundle / "beonux-v3_0.0.1.raw.zst").write_bytes(b"img")
         (offline_bundle / "beonux-release.pub").write_text("PUBKEY\n", encoding="utf-8")
 
