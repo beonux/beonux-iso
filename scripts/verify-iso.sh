@@ -46,7 +46,7 @@ if [ ! -f "$SHA_FILE" ]; then
     exit 1
 fi
 
-SIZE_BYTES="$(stat -c%s "$ISO_PATH")"
+SIZE_BYTES="$(wc -c < "$ISO_PATH")"
 if [ "$SIZE_BYTES" -le 0 ] || [ "$SIZE_BYTES" -gt "$MAX_BYTES" ]; then
     printf '[verify-iso] ISO size out of bounds: %s bytes (must be 1..%s)\n' "$SIZE_BYTES" "$MAX_BYTES" >&2
     exit 1

@@ -72,7 +72,7 @@ cd beonux-iso
 
 ## Requirements
 
-For the source checks, use Git, Bash, Make and Python 3. For an image build, use a disposable Arch Linux host with archiso, squashfs-tools, xorriso and GRUB. The live profile targets x86-64-v3. Plan for 8 GB RAM and a UEFI test machine. The online installer needs a network connection and a dedicated disk of at least 30 GiB.
+For the source checks, use Git, Bash, Make, Python 3, curl and sha256sum. For an image build, use a disposable Arch Linux host with archiso, squashfs-tools, xorriso and GRUB. The live profile targets x86-64-v3. Plan for 8 GB RAM and a UEFI test machine. The online installer needs a network connection and a dedicated disk of at least 30 GiB.
 
 | Start with | Intended hardware | Check before booting |
 | :--- | :--- | :--- |
@@ -86,11 +86,11 @@ These are the two starting points. The source also contains an x86-64-v4 profile
 ## Quick Start
 
 ```sh
-make check
+make test
 bash scripts/buildiso.sh -h
 ```
 
-This checks the scripts and shows the builder options. It leaves your drives alone. Read [the live session guide](docs/LIVE-ISO.md) before preparing a USB drive.
+This runs the staging, checksum and installer tests and shows the builder options. On a Linux test machine, use `bash bin/beonux-install --detect` to see the suggested profile and `bash bin/beonux-install --dry-run` to check prerequisites. An unreachable release manifest produces a warning in dry-run mode. It leaves your drives alone. Read [the live session guide](docs/LIVE-ISO.md) before preparing a USB drive.
 
 ---
 
@@ -158,11 +158,20 @@ Use **Super + A** for the control centre. In **Settings → Appearance → Theme
 
 ## Configuration
 
+The live package list includes Distrobox, Podman and FUSE for AppImages. Check the network and available storage before pulling a container or downloading a local AI model. A temporary session may discard both at shutdown.
+
 See [the live package list](archiso/packages.x86_64), [session launcher](archiso/airootfs/usr/local/bin/beonux-live-session) and [installer](bin/beonux-install). The ISO uses one live baseline. The suggested profile selects the installed image. A separate v4 choice exists for some AVX-512 processors.
 
 ---
 
 ## Examples
+
+For a built ISO, replace the example path with your own. Use an independently authenticated signing key to check any supplied signature. The resulting image still needs a boot test.
+
+```sh
+make verify ISO=out/beonux-desktop-0.0.1.iso
+make test-vm ISO=out/beonux-desktop-0.0.1.iso
+```
 
 On a live test machine, inspect the hardware without starting the installer.
 

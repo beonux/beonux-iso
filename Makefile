@@ -10,6 +10,7 @@ check:
 	@bash -n bin/beonux-install
 	@bash -n scripts/buildiso.sh
 	@bash -n scripts/stage-desktop.sh
+	@bash scripts/test-stage-desktop.sh
 	@bash -n scripts/verify-iso.sh
 	@bash -n scripts/flash-usb.sh
 	@bash -n scripts/test-iso-qemu.sh

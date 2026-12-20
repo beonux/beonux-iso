@@ -54,7 +54,7 @@ fuse3
 distrobox
 podman
 python
-llama.cpp
+llama-cpp
 zstd
 gnupg
 parted

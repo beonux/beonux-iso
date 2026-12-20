@@ -20,7 +20,7 @@ fi
 
 for file in beonux-settings/usr/{bin/beonux-assist,bin/beonux-search,lib/systemd/user/beonux-ai.service} \
             "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf} \
-            "$shell/DMSShell.qml" \
+            "$shell"/{DMSShell.qml,Common/Beonux.js,DCommon/Widgets/Symbols.js} \
             "$icons"/{beonux,beonux-dark}/index.theme; do
     if [[ ! -s "$source_root/$file" ]]; then
         printf 'Missing %s. Follow docs/LIVE-ISO.md before building.\n' "$file" >&2
@@ -28,21 +28,22 @@ for file in beonux-settings/usr/{bin/beonux-assist,bin/beonux-search,lib/systemd
     fi
 done
 
+mkdir -p "$airootfs/usr/bin" "$airootfs/usr/lib/systemd/user"
 mkdir -p "$dest/beonux/shell" "$dest/icons" "$airootfs/etc/zsh" "$airootfs/etc/profile.d" "$airootfs/etc/ssh/ssh_config.d"
 cp -a "$source_root/$settings/." "$dest/beonux/"
 cp -a "$source_root/$shell/." "$dest/beonux/shell/"
 cp -a "$source_root/$icons/"{beonux,beonux-dark} "$dest/icons/"
 
 # Stage offline AI assistant, SQLite FTS5 shared search, and loopback llama.cpp user unit
-install -Dm755 "$source_root/beonux-settings/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
-install -Dm755 "$source_root/beonux-settings/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
-install -Dm644 "$source_root/beonux-settings/usr/lib/systemd/user/beonux-ai.service" \
+install -m755 "$source_root/beonux-settings/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
+install -m755 "$source_root/beonux-settings/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
+install -m644 "$source_root/beonux-settings/usr/lib/systemd/user/beonux-ai.service" \
     "$airootfs/usr/lib/systemd/user/beonux-ai.service"
 
 # Stage Shift+Tab Zsh assistant, AI env defaults, and PQC SSH policy if present
 for rel in etc/zsh/beonux-shift-tab.zsh etc/zsh/zshrc etc/profile.d/95-beonux-ai-env.sh etc/ssh/ssh_config.d/10-beonux-pqc.conf; do
     if [[ -f "$source_root/beonux-settings/$rel" ]]; then
-        install -Dm644 "$source_root/beonux-settings/$rel" "$airootfs/$rel"
+        install -m644 "$source_root/beonux-settings/$rel" "$airootfs/$rel"
     fi
 done
 

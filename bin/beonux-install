@@ -99,8 +99,11 @@ if [ "$DETECT_ONLY" -eq 1 ]; then
 fi
 
 preflight() {
-    local mem_kb mem_gb
-    mem_kb="$(awk '/MemTotal:/ {print $2}' /proc/meminfo)"
+    local mem_kb mem_gb meminfo=/proc/meminfo
+    if [ "$DRY_RUN" -eq 1 ]; then
+        meminfo="${BEONUX_MEMINFO_FILE:-/proc/meminfo}"
+    fi
+    mem_kb="$(awk '/MemTotal:/ {print $2}' "$meminfo")"
     mem_gb=$((mem_kb / 1024 / 1024))
     if [ "$mem_kb" -lt 2600000 ]; then
         printf '%b[ERROR] Minimum 3 GB RAM required (detected ~%s GB).%b\n' "$C_ERR" "$mem_gb" "$C_RESET" >&2
@@ -118,7 +121,7 @@ preflight() {
     fi
 
     if detect_apple_t2; then
-        printf '%b[OK]%b Hardware: Apple Intel detected (x86-64-v3 / T2 support)\n' "$C_OK" "$C_RESET"
+        printf '%b[OK]%b Hardware: Apple hardware detected. Check the CPU and T2 peripherals separately.\n' "$C_OK" "$C_RESET"
     fi
 
     if ! curl -fsSIL --max-time 8 "${REPO_URL}/SHA256SUMS" >/dev/null 2>&1; then
@@ -143,7 +146,7 @@ PROFILE="${PROFILE:-$RECOMMENDED}"
 printf '%b[OK]%b Target CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$PROFILE" "$C_RESET"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    printf '%b[dry-run]%b Preflight passed for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
+    printf '%b[dry-run]%b Preflight finished for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
     exit 0
 fi
 

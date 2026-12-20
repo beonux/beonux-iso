@@ -41,8 +41,11 @@ class TestBeonuxISOTools(unittest.TestCase):
             self.assertTrue(res.stdout.strip().startswith(expected), res.stdout)
 
     def test_install_dry_run_is_non_destructive(self):
+        meminfo = self.dir / "meminfo"
+        meminfo.write_text("MemTotal: 8388608 kB\n")
         res = subprocess.run(
             ["bash", str(INSTALL_BIN), "--dry-run", "--profile", "beonux-v3", "--release-url", "http://127.0.0.1:9"],
+            env=dict(os.environ, BEONUX_MEMINFO_FILE=str(meminfo)),
             capture_output=True,
             text=True,
         )
@@ -121,6 +124,8 @@ class TestBeonuxISOTools(unittest.TestCase):
             "beonux-settings/usr/share/beonux/niri/config.kdl": "overview { backdrop-color \"#0d0d18\" }\n",
             "beonux-settings/usr/share/beonux/dms/settings.json": "{}\n",
             "beonux-settings/usr/share/beonux/kitty/kitty.conf": "font_size 11\n",
+            "beonux-shell/build/shell/Common/Beonux.js": "// palette",
+            "beonux-shell/build/shell/DCommon/Widgets/Symbols.js": "// icons",
             "beonux-shell/build/shell/DMSShell.qml": "import QtQuick\n",
             "beonux-shell/shell/PLUGINS/BeonuxAI/plugin.json": "{\"id\":\"beonuxAI\"}\n",
             "beonux-icons/themes/beonux/index.theme": "[Icon Theme]\n",
@@ -156,7 +161,7 @@ class TestBeonuxISOTools(unittest.TestCase):
             for line in (ROOT / "archiso" / "packages.x86_64").read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         }
-        for required in ("linux-cachyos", "linux-lts", "linux-t2", "niri", "quickshell", "fuse2", "fuse3", "distrobox", "podman", "tmux", "llama.cpp"):
+        for required in ("linux-cachyos", "linux-lts", "linux-t2", "niri", "quickshell", "fuse2", "fuse3", "distrobox", "podman", "tmux", "llama-cpp"):
             self.assertIn(required, pkgs, f"missing package {required}")
 
     def test_cachyos_live_iso_boot_and_readonly_invariants(self):
