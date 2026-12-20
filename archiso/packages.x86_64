@@ -38,7 +38,7 @@ polkit
 seatd
 systemd-resolvconf
 
-# Networking, Security & Disk / Online Installer tools
+# Networking, Security, AppImage/Distrobox & Disk / Online Installer tools
 iwd
 networkmanager
 bluez
@@ -46,6 +46,13 @@ bluez-utils
 sudo-rs
 uutils-coreutils
 curl
+git
+zsh
+tmux
+fuse2
+fuse3
+distrobox
+podman
 python
 llama.cpp
 zstd

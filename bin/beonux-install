@@ -4,7 +4,11 @@
 # Installs Niri + Beonux Shell with verified SHA256SUMS.
 set -euo pipefail
 
-REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-iso/releases/latest/download}"
+REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-src/releases/latest/download}"
+DRY_RUN=0
+DETECT_ONLY=0
+PROFILE=""
+TARGET_DISK=""
 
 # Beonux Dusk & Porcelain ANSI truecolor palette
 C_ACCENT='\033[38;2;156;162;255m'
@@ -16,6 +20,30 @@ C_ERR='\033[38;2;242;139;130m'
 C_BOLD='\033[1m'
 C_RESET='\033[0m'
 
+usage() {
+    cat <<'EOF'
+Usage: beonux-install [OPTIONS]
+  --detect               Print detected CPU/hardware profile and exit
+  --dry-run              Run preflight and manifest checks without writing to any disk
+  --profile PROFILE      Override target profile (beonux-znver4 | beonux-v4 | beonux-v3)
+  --disk DEVICE          Pre-select target block device (e.g. /dev/nvme0n1)
+  --release-url URL      Override release base URL (default: github.com/beonux/beonux-src)
+  -h, --help             Show this help message
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --detect) DETECT_ONLY=1; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --profile) PROFILE="${2:?--profile requires a value}"; shift 2 ;;
+        --disk) TARGET_DISK="${2:?--disk requires a device path}"; shift 2 ;;
+        --release-url) REPO_URL="${2:?--release-url requires a URL}"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 1 ;;
+    esac
+done
+
 run_priv() {
     if [ "$(id -u)" -eq 0 ]; then
         "$@"
@@ -24,15 +52,51 @@ run_priv() {
     fi
 }
 
+detect_apple_t2() {
+    local vendor=""
+    if [ -r /sys/class/dmi/id/sys_vendor ]; then
+        vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
+    fi
+    if printf '%s' "$vendor" | grep -qi 'Apple'; then
+        return 0
+    fi
+    return 1
+}
+
 detect_profile() {
-    if grep -qi 'AuthenticAMD' /proc/cpuinfo 2>/dev/null && grep -qi 'avx512f' /proc/cpuinfo 2>/dev/null; then
+    local cpuinfo="${BEONUX_CPUINFO_FILE:-/proc/cpuinfo}"
+    if grep -qi 'AuthenticAMD' "$cpuinfo" 2>/dev/null && grep -qi 'avx512f' "$cpuinfo" 2>/dev/null; then
         echo "beonux-znver4"
-    elif grep -qi 'avx512f' /proc/cpuinfo 2>/dev/null; then
+    elif grep -qi 'avx512f' "$cpuinfo" 2>/dev/null; then
         echo "beonux-v4"
     else
         echo "beonux-v3"
     fi
 }
+
+validate_safe_filename() {
+    local name="$1"
+    if [ -z "$name" ]; then
+        return 1
+    fi
+    case "$name" in
+        */*|*\\*|*..*|-*) return 1 ;;
+    esac
+    if ! printf '%s' "$name" | grep -Eq '^[A-Za-z0-9._-]+$'; then
+        return 1
+    fi
+    return 0
+}
+
+if [ "$DETECT_ONLY" -eq 1 ]; then
+    RECOMMENDED="$(detect_profile)"
+    if detect_apple_t2; then
+        echo "${RECOMMENDED} (Apple Intel hardware detected)"
+    else
+        echo "${RECOMMENDED}"
+    fi
+    exit 0
+fi
 
 preflight() {
     local mem_kb mem_gb
@@ -53,7 +117,15 @@ preflight() {
         printf '%b[OK]%b Firmware: UEFI\n' "$C_OK" "$C_RESET"
     fi
 
+    if detect_apple_t2; then
+        printf '%b[OK]%b Hardware: Apple Intel detected (x86-64-v3 / T2 support)\n' "$C_OK" "$C_RESET"
+    fi
+
     if ! curl -fsSIL --max-time 8 "${REPO_URL}/SHA256SUMS" >/dev/null 2>&1; then
+        if [ "$DRY_RUN" -eq 1 ]; then
+            printf '%b[WARN] Release manifest %s/SHA256SUMS unreachable (continuing in --dry-run).%b\n' "$C_WARN" "$REPO_URL" "$C_RESET"
+            return 0
+        fi
         printf '%b[ERROR] Stable internet required to fetch Beonux Desktop Edition from %s.%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
         printf '%bConnect via Wi-Fi (iwctl / nmcli) or Ethernet, then re-run beonux-install.%b\n' "$C_MUTED" "$C_RESET" >&2
         exit 1
@@ -67,13 +139,21 @@ printf '%b  Niri Wayland Compositor · Beonux Shell · Hermetic /usr%b\n\n' "$C_
 preflight
 
 RECOMMENDED="$(detect_profile)"
-printf '%b[OK]%b Detected CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$RECOMMENDED" "$C_RESET"
+PROFILE="${PROFILE:-$RECOMMENDED}"
+printf '%b[OK]%b Target CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$PROFILE" "$C_RESET"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    printf '%b[dry-run]%b Preflight passed for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
+    exit 0
+fi
 
 printf '%bAvailable disks (minimum 30 GB; 50 GB+ SSD/NVMe recommended):%b\n' "$C_TEXT" "$C_RESET"
 lsblk -d -o NAME,SIZE,MODEL,TRAN | grep -v '^loop' || true
 echo ""
 
-read -r -p "Target disk device (e.g. /dev/nvme0n1 or /dev/sda): " TARGET_DISK
+if [ -z "$TARGET_DISK" ]; then
+    read -r -p "Target disk device (e.g. /dev/nvme0n1 or /dev/sda): " TARGET_DISK
+fi
 if [ ! -b "$TARGET_DISK" ]; then
     printf '%b[ERROR] %s is not a valid block device.%b\n' "$C_ERR" "$TARGET_DISK" "$C_RESET" >&2
     exit 1
@@ -86,8 +166,8 @@ if [ "$DISK_BYTES" -gt 0 ] && [ "$DISK_BYTES" -lt "$MIN_BYTES" ]; then
     exit 1
 fi
 
-read -r -p "Profile [${RECOMMENDED}]: " PROFILE
-PROFILE="${PROFILE:-$RECOMMENDED}"
+read -r -p "Profile [${PROFILE}]: " USER_PROFILE
+PROFILE="${USER_PROFILE:-$PROFILE}"
 
 echo ""
 printf '%bWARNING: ALL DATA ON %s WILL BE PERMANENTLY ERASED.%b\n' "$C_WARN" "$TARGET_DISK" "$C_RESET"
@@ -104,8 +184,8 @@ printf '\n%b[1/3]%b Fetching SHA256SUMS...\n' "$C_ACCENT" "$C_RESET"
 curl -fsSL "${REPO_URL}/SHA256SUMS" | sed 's| \./| |g' > "${WORK_DIR}/SHA256SUMS"
 
 IMAGE_FILE="$(awk -v p="${PROFILE}_" '$2 ~ "^"p && $2 ~ /\.raw\.zst$/ && $2 !~ /usr/ {print $2; exit}' "${WORK_DIR}/SHA256SUMS")"
-if [ -z "$IMAGE_FILE" ]; then
-    printf '%b[ERROR] Could not locate full disk image for %s in SHA256SUMS.%b\n' "$C_ERR" "$PROFILE" "$C_RESET" >&2
+if ! validate_safe_filename "$IMAGE_FILE"; then
+    printf '%b[ERROR] Could not locate a valid disk image for %s in SHA256SUMS.%b\n' "$C_ERR" "$PROFILE" "$C_RESET" >&2
     exit 1
 fi
 

@@ -54,10 +54,18 @@ mkdir -p "${STAGE_DIR}/airootfs/usr/share/beonux/shell" "${STAGE_DIR}/airootfs/u
 
 bash "${ROOT_DIR}/scripts/stage-desktop.sh" "${ROOT_DIR}/.." "${STAGE_DIR}/airootfs"
 
-# Sync beonux-install from this repo and beonux-ctl if built in beonux-upgrade
+# Sync beonux-install from this repo, plus beonux-upgrade / beonux-ctl if built in sibling checkouts
 install -Dm0755 "${ROOT_DIR}/bin/beonux-install" "${STAGE_DIR}/airootfs/usr/local/bin/beonux-install"
-if [ -x "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-ctl" ]; then
-    install -Dm0755 "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-ctl" \
+if [ -x "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-upgrade" ]; then
+    install -Dm0755 "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-upgrade" \
+        "${STAGE_DIR}/airootfs/usr/local/bin/beonux-upgrade"
+fi
+if [ -x "${ROOT_DIR}/../beonux-upgrade/bin/beonux-update" ]; then
+    install -Dm0755 "${ROOT_DIR}/../beonux-upgrade/bin/beonux-update" \
+        "${STAGE_DIR}/airootfs/usr/local/bin/beonux-update"
+fi
+if [ -x "${ROOT_DIR}/../beonux-src/cli/beonux-ctl/target/release/beonux-ctl" ]; then
+    install -Dm0755 "${ROOT_DIR}/../beonux-src/cli/beonux-ctl/target/release/beonux-ctl" \
         "${STAGE_DIR}/airootfs/usr/local/bin/beonux-ctl"
 fi
 

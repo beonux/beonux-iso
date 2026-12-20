@@ -1,4 +1,4 @@
-.PHONY: check iso
+.PHONY: check test iso verify test-vm
 
 check:
 	@python3 scripts/check-readme.py
@@ -8,7 +8,19 @@ check:
 	@bash -n bin/beonux-install
 	@bash -n scripts/buildiso.sh
 	@bash -n scripts/stage-desktop.sh
+	@bash -n scripts/verify-iso.sh
+	@bash -n scripts/flash-usb.sh
+	@bash -n scripts/test-iso-qemu.sh
 	@echo "[check] beonux-iso checks passed."
+
+test: check
+	@python3 -m unittest discover -s tests -v
 
 iso:
 	@sudo bash scripts/buildiso.sh -p desktop -v -w /tmp/beonux-archiso-work
+
+verify:
+	@bash scripts/verify-iso.sh "$(ISO)"
+
+test-vm:
+	@bash scripts/test-iso-qemu.sh --iso "$(ISO)"
