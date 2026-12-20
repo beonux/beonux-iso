@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Sebastien Rousseau and Beonux contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# beonux-hwcheck: Local two-minute hardware check ("Try it on this Mac" / "Try it on this PC").
+# Distinguishes passed, failed, and untested for CPU tier, audio, microphone, Wi-Fi,
+# brightness, and suspend without mounting any internal drive or uploading telemetry.
+set -euo pipefail
+
+JSON_OUT=0
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_BIN="${BEONUX_INSTALL_BIN:-${SCRIPT_DIR}/beonux-install}"
+
+usage() {
+    cat <<'EOF'
+Usage: beonux-hwcheck [OPTIONS]
+  --json       Emit machine-readable JSON (schema: beonux.hwcheck.v1)
+  -h, --help   Show this help message
+
+Runs strictly locally without mounting internal drives or sending network telemetry.
+Each check explicitly reports: passed | failed | untested.
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --json) JSON_OUT=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 1 ;;
+    esac
+done
+
+SYS_VENDOR_FILE="${BEONUX_SYS_VENDOR_FILE:-/sys/class/dmi/id/sys_vendor}"
+PRODUCT_NAME_FILE="${BEONUX_PRODUCT_NAME_FILE:-/sys/class/dmi/id/product_name}"
+BACKLIGHT_DIR="${BEONUX_BACKLIGHT_DIR:-/sys/class/backlight}"
+POWER_STATE_FILE="${BEONUX_POWER_STATE_FILE:-/sys/power/state}"
+SND_DIR="${BEONUX_SND_DIR:-/proc/asound}"
+NET_DIR="${BEONUX_NET_DIR:-/sys/class/net}"
+
+vendor="Unknown"
+product="Generic PC"
+[ -r "$SYS_VENDOR_FILE" ] && vendor="$(tr -d '\n' < "$SYS_VENDOR_FILE" || true)"
+[ -r "$PRODUCT_NAME_FILE" ] && product="$(tr -d '\n' < "$PRODUCT_NAME_FILE" || true)"
+
+headline="Try it on this PC"
+if printf '%s' "$vendor" | grep -qi 'Apple'; then
+    headline="Try it on this Mac"
+fi
+
+cpu_status="failed"
+cpu_detail="unsupported below x86-64-v3"
+if [ -x "$INSTALL_BIN" ] || [ -f "$INSTALL_BIN" ]; then
+    if detected="$(bash "$INSTALL_BIN" --detect 2>/dev/null)"; then
+        cpu_status="passed"
+        cpu_detail="$detected"
+    else
+        cpu_status="failed"
+        cpu_detail="CPU lacks required x86-64-v3 instructions"
+    fi
+else
+    cpu_status="untested"
+    cpu_detail="beonux-install detector unavailable"
+fi
+
+audio_status="untested"
+audio_detail="interactive playback not yet confirmed"
+if [ -r "${SND_DIR}/cards" ] && grep -Eq '^[[:space:]]*[0-9]+' "${SND_DIR}/cards" 2>/dev/null; then
+    audio_status="passed"
+    audio_detail="sound hardware detected (${SND_DIR}/cards)"
+elif [ -d "$SND_DIR" ]; then
+    audio_status="failed"
+    audio_detail="no ALSA sound cards detected"
+fi
+
+mic_status="untested"
+mic_detail="capture device requires interactive test"
+if [ -r "${SND_DIR}/pcm" ] && grep -qi 'capture' "${SND_DIR}/pcm" 2>/dev/null; then
+    mic_status="passed"
+    mic_detail="audio capture device detected"
+fi
+
+wifi_status="untested"
+wifi_detail="no wireless adapter probed"
+if [ -d "$NET_DIR" ]; then
+    wifi_found=0
+    for iface in "$NET_DIR"/*; do
+        if [ -d "${iface}/wireless" ] || [ -e "${iface}/phy80211" ]; then
+            wifi_found=1
+            wifi_status="passed"
+            wifi_detail="wireless interface $(basename "$iface") detected"
+            break
+        fi
+    done
+    if [ "$wifi_found" -eq 0 ]; then
+        wifi_status="untested"
+        wifi_detail="no Wi-Fi interface detected (Ethernet-only or driver check needed)"
+    fi
+fi
+
+brightness_status="untested"
+brightness_detail="no backlight interface present (desktop monitor or untested)"
+if [ -d "$BACKLIGHT_DIR" ] && [ -n "$(ls -A "$BACKLIGHT_DIR" 2>/dev/null || true)" ]; then
+    brightness_status="passed"
+    brightness_detail="backlight control available ($(ls -1 "$BACKLIGHT_DIR" | head -n 1))"
+fi
+
+suspend_status="untested"
+suspend_detail="suspend state file unavailable"
+if [ -r "$POWER_STATE_FILE" ]; then
+    if grep -qw 'mem' "$POWER_STATE_FILE" 2>/dev/null; then
+        suspend_status="passed"
+        suspend_detail="mem/s2idle sleep state exposed (verify resume interactively)"
+    else
+        suspend_status="failed"
+        suspend_detail="mem sleep state not exposed in ${POWER_STATE_FILE}"
+    fi
+fi
+
+if [ "$JSON_OUT" -eq 1 ]; then
+    python3 - \
+        "$headline" "$vendor" "$product" \
+        "$cpu_status" "$cpu_detail" \
+        "$audio_status" "$audio_detail" \
+        "$mic_status" "$mic_detail" \
+        "$wifi_status" "$wifi_detail" \
+        "$brightness_status" "$brightness_detail" \
+        "$suspend_status" "$suspend_detail" <<'PY'
+import json, sys
+
+(
+    headline, vendor, product,
+    cpu_s, cpu_d,
+    aud_s, aud_d,
+    mic_s, mic_d,
+    wifi_s, wifi_d,
+    bri_s, bri_d,
+    sus_s, sus_d,
+) = sys.argv[1:16]
+
+payload = {
+    "schema": "beonux.hwcheck.v1",
+    "headline": headline,
+    "hardware": {"vendor": vendor, "product": product},
+    "local_only": True,
+    "internal_drives_mounted": False,
+    "checks": {
+        "cpu_tier": {"status": cpu_s, "detail": cpu_d},
+        "audio_output": {"status": aud_s, "detail": aud_d},
+        "microphone": {"status": mic_s, "detail": mic_d},
+        "wifi": {"status": wifi_s, "detail": wifi_d},
+        "brightness": {"status": bri_s, "detail": bri_d},
+        "suspend": {"status": sus_s, "detail": sus_d},
+    },
+}
+print(json.dumps(payload, indent=2, sort_keys=True))
+PY
+    exit 0
+fi
+
+printf '=== %s (%s %s) ===\n' "$headline" "$vendor" "$product"
+printf 'Local-only check (no network upload, no internal drives mounted).\n\n'
+printf '  %-14s [%-8s] %s\n' "CPU tier" "$cpu_status" "$cpu_detail"
+printf '  %-14s [%-8s] %s\n' "Audio output" "$audio_status" "$audio_detail"
+printf '  %-14s [%-8s] %s\n' "Microphone" "$mic_status" "$mic_detail"
+printf '  %-14s [%-8s] %s\n' "Wi-Fi" "$wifi_status" "$wifi_detail"
+printf '  %-14s [%-8s] %s\n' "Brightness" "$brightness_status" "$brightness_detail"
+printf '  %-14s [%-8s] %s\n' "Suspend" "$suspend_status" "$suspend_detail"
