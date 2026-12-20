@@ -27,3 +27,11 @@ verify:
 
 test-vm:
 	@bash scripts/test-iso-qemu.sh --iso "$(ISO)"
+
+.PHONY: bench
+bench:
+	@bash scripts/bench.sh
+
+.PHONY: coverage
+coverage:
+	@bash scripts/coverage.sh

@@ -1,3 +1,4 @@
+"""Module `tests/test_iso_tools.py` for beonux."""
 import hashlib
 import os
 import subprocess
@@ -14,14 +15,18 @@ STAGE_SCRIPT = ROOT / "scripts" / "stage-desktop.sh"
 
 
 class TestBeonuxISOTools(unittest.TestCase):
+    """Class `TestBeonuxISOTools`."""
     def setUp(self):
+        """Function `setUp`."""
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
 
     def tearDown(self):
+        """Function `tearDown`."""
         self.tmp.cleanup()
 
     def test_install_detect_profiles_from_cpuinfo(self):
+        """Function `test_install_detect_profiles_from_cpuinfo`."""
         cases = [
             ("vendor_id : AuthenticAMD\nflags : avx2 avx512f\n", "beonux-znver4"),
             ("vendor_id : GenuineIntel\nflags : avx2 avx512f\n", "beonux-v4"),
@@ -41,6 +46,7 @@ class TestBeonuxISOTools(unittest.TestCase):
             self.assertTrue(res.stdout.strip().startswith(expected), res.stdout)
 
     def test_install_dry_run_is_non_destructive(self):
+        """Function `test_install_dry_run_is_non_destructive`."""
         meminfo = self.dir / "meminfo"
         meminfo.write_text("MemTotal: 8388608 kB\n")
         res = subprocess.run(
@@ -54,6 +60,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("beonux-v3", res.stdout)
 
     def test_verify_iso_accepts_valid_and_rejects_corrupt_checksum(self):
+        """Function `test_verify_iso_accepts_valid_and_rejects_corrupt_checksum`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         payload = b"beonux-live-iso-mock-image-v0.0.1"
         iso.write_bytes(payload)
@@ -77,6 +84,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
 
     def test_flash_usb_dry_run_requires_valid_checksum(self):
+        """Function `test_flash_usb_dry_run_requires_valid_checksum`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         iso.write_bytes(b"beonux-usb-test")
         # Fails without .sha256
@@ -99,6 +107,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("[dry-run]", ok.stdout)
 
     def test_qemu_dry_run_builds_live_uefi_command(self):
+        """Function `test_qemu_dry_run_builds_live_uefi_command`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         iso.write_bytes(b"iso")
         res = subprocess.run(
@@ -111,6 +120,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("-cdrom", res.stdout)
 
     def test_stage_desktop_stages_full_live_airootfs(self):
+        """Function `test_stage_desktop_stages_full_live_airootfs`."""
         src = self.dir / "src"
         airootfs = self.dir / "airootfs"
         files = {
@@ -156,6 +166,7 @@ class TestBeonuxISOTools(unittest.TestCase):
             self.assertTrue((airootfs / expected).is_file(), f"missing staged {expected}")
 
     def test_archiso_packages_include_core_mvp(self):
+        """Function `test_archiso_packages_include_core_mvp`."""
         pkgs = {
             line.strip()
             for line in (ROOT / "archiso" / "packages.x86_64").read_text(encoding="utf-8").splitlines()
@@ -166,6 +177,7 @@ class TestBeonuxISOTools(unittest.TestCase):
 
     def test_cachyos_live_iso_boot_and_readonly_invariants(self):
         # Ventoy loopback + UEFI systemd-boot entries + root buildiso.sh/testiso.sh
+        """Function `test_cachyos_live_iso_boot_and_readonly_invariants`."""
         for rel in (
             "buildiso.sh",
             "testiso.sh",
