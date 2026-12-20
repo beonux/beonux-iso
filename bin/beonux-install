@@ -5,10 +5,17 @@
 set -euo pipefail
 
 REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-src/releases/latest/download}"
+OFFLINE_DIR="${BEONUX_OFFLINE_DIR:-}"
 DRY_RUN=0
 DETECT_ONLY=0
+VALIDATE_DISK=""
 PROFILE=""
 TARGET_DISK=""
+
+# Auto-detect signed offline image directory carried on the live USB when present.
+if [ -z "$OFFLINE_DIR" ] && [ -f /run/archiso/bootmnt/beonux-images/SHA256SUMS ]; then
+    OFFLINE_DIR="/run/archiso/bootmnt/beonux-images"
+fi
 
 # Beonux Dusk & Porcelain ANSI truecolor palette
 C_ACCENT='\033[38;2;156;162;255m'
@@ -23,7 +30,9 @@ C_RESET='\033[0m'
 usage() {
     cat <<'EOF'
 Usage: beonux-install [OPTIONS]
-  --detect               Print detected CPU/hardware profile and exit
+  --detect               Print detected CPU/hardware profile and exit (fails below x86-64-v3)
+  --validate-disk DEV    Verify target block device is an eligible unused whole disk and exit
+  --offline-dir DIR      Install offline from local USB/directory containing SHA256SUMS + image
   --dry-run              Run preflight and manifest checks without writing to any disk
   --profile PROFILE      Override target profile (beonux-znver4 | beonux-v4 | beonux-v3)
   --disk DEVICE          Pre-select target block device (e.g. /dev/nvme0n1)
@@ -35,6 +44,8 @@ EOF
 while [ $# -gt 0 ]; do
     case "$1" in
         --detect) DETECT_ONLY=1; shift ;;
+        --validate-disk) VALIDATE_DISK="${2:?--validate-disk requires a device path}"; shift 2 ;;
+        --offline-dir) OFFLINE_DIR="${2:?--offline-dir requires a directory path}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
         --profile) PROFILE="${2:?--profile requires a value}"; shift 2 ;;
         --disk) TARGET_DISK="${2:?--disk requires a device path}"; shift 2 ;;
@@ -65,13 +76,126 @@ detect_apple_t2() {
 
 detect_profile() {
     local cpuinfo="${BEONUX_CPUINFO_FILE:-/proc/cpuinfo}"
-    if grep -qi 'AuthenticAMD' "$cpuinfo" 2>/dev/null && grep -qi 'avx512f' "$cpuinfo" 2>/dev/null; then
-        echo "beonux-znver4"
-    elif grep -qi 'avx512f' "$cpuinfo" 2>/dev/null; then
-        echo "beonux-v4"
+    if [ ! -r "$cpuinfo" ]; then
+        printf '%b[ERROR] Cannot read CPU feature flags from %s.%b\n' "$C_ERR" "$cpuinfo" "$C_RESET" >&2
+        return 1
+    fi
+
+    local flags
+    flags="$(awk -F: '/^flags[[:space:]]*:/ { print tolower($2); exit }' "$cpuinfo")"
+    if [ -z "$flags" ]; then
+        printf '%b[ERROR] No CPU flags found in %s.%b\n' "$C_ERR" "$cpuinfo" "$C_RESET" >&2
+        return 1
+    fi
+
+    has_flag() {
+        printf ' %s ' "$flags" | grep -q " $1 "
+    }
+
+    local missing_v3=()
+    for req in avx avx2 bmi1 bmi2 f16c fma movbe xsave; do
+        if ! has_flag "$req"; then
+            missing_v3+=("$req")
+        fi
+    done
+    if ! has_flag "abm" && ! has_flag "lzcnt"; then
+        missing_v3+=("lzcnt/abm")
+    fi
+    if [ "${#missing_v3[@]}" -gt 0 ]; then
+        printf '%b[ERROR] Unsupported CPU: Beonux requires x86-64-v3 minimum (missing: %s).%b\n' \
+            "$C_ERR" "${missing_v3[*]}" "$C_RESET" >&2
+        return 1
+    fi
+
+    local is_v4=1
+    for req in avx512f avx512bw avx512cd avx512dq avx512vl; do
+        if ! has_flag "$req"; then
+            is_v4=0
+            break
+        fi
+    done
+
+    if [ "$is_v4" -eq 1 ]; then
+        if grep -qi 'AuthenticAMD' "$cpuinfo" 2>/dev/null; then
+            echo "beonux-znver4"
+        else
+            echo "beonux-v4"
+        fi
     else
         echo "beonux-v3"
     fi
+}
+
+validate_target_disk() {
+    local dev="$1"
+    local min_bytes=$((30 * 1024 * 1024 * 1024))
+    local lsblk_json=""
+
+    if [ -n "${BEONUX_LSBLK_JSON:-}" ] && [ -r "${BEONUX_LSBLK_JSON}" ]; then
+        lsblk_json="$(cat "${BEONUX_LSBLK_JSON}")"
+    else
+        if [ ! -b "$dev" ]; then
+            printf '%b[ERROR] %s is not a valid block device.%b\n' "$C_ERR" "$dev" "$C_RESET" >&2
+            return 1
+        fi
+        lsblk_json="$(lsblk -J -b -o NAME,PATH,TYPE,SIZE,MOUNTPOINTS,TRAN 2>/dev/null || true)"
+    fi
+
+    if [ -z "$lsblk_json" ]; then
+        printf '%b[ERROR] Could not inspect block devices via lsblk.%b\n' "$C_ERR" "$C_RESET" >&2
+        return 1
+    fi
+
+    python3 - "$dev" "$min_bytes" "$lsblk_json" <<'PY'
+import json, sys
+
+target, min_bytes, raw = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+data = json.loads(raw)
+devices = data.get("blockdevices", [])
+
+def collect_mounts(node):
+    mounts = []
+    for key in ("mountpoints", "mountpoint"):
+        val = node.get(key)
+        if isinstance(val, list):
+            mounts.extend([m for m in val if m])
+        elif isinstance(val, str) and val:
+            mounts.append(val)
+    for child in node.get("children", []) or []:
+        mounts.extend(collect_mounts(child))
+    return mounts
+
+def find_node(nodes, path):
+    for n in nodes:
+        if n.get("path") == path:
+            return n
+        found = find_node(n.get("children", []) or [], path)
+        if found is not None:
+            return found
+    return None
+
+node = find_node(devices, target)
+if node is None:
+    print(f"[ERROR] Target device {target} not found in block device table.", file=sys.stderr)
+    sys.exit(1)
+
+if node.get("type") != "disk":
+    print(f"[ERROR] {target} has type '{node.get('type')}'; must be an unused whole disk (type=disk).", file=sys.stderr)
+    sys.exit(1)
+
+mounts = collect_mounts(node)
+if mounts:
+    print(f"[ERROR] {target} has active mountpoints ({', '.join(mounts)}); refusing to overwrite live or mounted disk.", file=sys.stderr)
+    sys.exit(1)
+
+size = int(node.get("size") or 0)
+if size < min_bytes:
+    gb = size / (1024 ** 3)
+    print(f"[ERROR] {target} is {gb:.1f} GB; minimum 30.0 GB required.", file=sys.stderr)
+    sys.exit(1)
+
+print(f"[OK] Eligible target disk: {target} (whole disk, unmounted, {size // (1024 ** 3)} GB)")
+PY
 }
 
 validate_safe_filename() {
@@ -87,6 +211,11 @@ validate_safe_filename() {
     fi
     return 0
 }
+
+if [ -n "$VALIDATE_DISK" ]; then
+    validate_target_disk "$VALIDATE_DISK"
+    exit 0
+fi
 
 if [ "$DETECT_ONLY" -eq 1 ]; then
     RECOMMENDED="$(detect_profile)"
@@ -124,19 +253,28 @@ preflight() {
         printf '%b[OK]%b Hardware: Apple hardware detected. Check the CPU and T2 peripherals separately.\n' "$C_OK" "$C_RESET"
     fi
 
+    if [ -n "$OFFLINE_DIR" ]; then
+        if [ ! -f "${OFFLINE_DIR}/SHA256SUMS" ]; then
+            printf '%b[ERROR] Offline media directory %s is missing SHA256SUMS.%b\n' "$C_ERR" "$OFFLINE_DIR" "$C_RESET" >&2
+            exit 1
+        fi
+        printf '%b[OK]%b Install Source: Offline USB media (%s)\n' "$C_OK" "$C_RESET" "$OFFLINE_DIR"
+        return 0
+    fi
+
     if ! curl -fsSIL --max-time 8 "${REPO_URL}/SHA256SUMS" >/dev/null 2>&1; then
         if [ "$DRY_RUN" -eq 1 ]; then
             printf '%b[WARN] Release manifest %s/SHA256SUMS unreachable (continuing in --dry-run).%b\n' "$C_WARN" "$REPO_URL" "$C_RESET"
             return 0
         fi
-        printf '%b[ERROR] Stable internet required to fetch Beonux Desktop Edition from %s.%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
+        printf '%b[ERROR] Stable internet required to fetch Beonux Desktop Edition from %s (or pass --offline-dir).%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
         printf '%bConnect via Wi-Fi (iwctl / nmcli) or Ethernet, then re-run beonux-install.%b\n' "$C_MUTED" "$C_RESET" >&2
         exit 1
     fi
     printf '%b[OK]%b Network: Online (%s)\n' "$C_OK" "$C_RESET" "$REPO_URL"
 }
 
-printf '\n%b%b  Beonux Desktop Edition — Online Installer%b\n' "$C_ACCENT" "$C_BOLD" "$C_RESET"
+printf '\n%b%b  Beonux Desktop Edition — Verified Installer%b\n' "$C_ACCENT" "$C_BOLD" "$C_RESET"
 printf '%b  Niri Wayland Compositor · Beonux Shell · Hermetic /usr%b\n\n' "$C_MUTED" "$C_RESET"
 
 preflight
@@ -146,7 +284,17 @@ PROFILE="${PROFILE:-$RECOMMENDED}"
 printf '%b[OK]%b Target CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$PROFILE" "$C_RESET"
 
 if [ "$DRY_RUN" -eq 1 ]; then
-    printf '%b[dry-run]%b Preflight finished for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
+    if [ -n "$OFFLINE_DIR" ]; then
+        OFFLINE_IMAGE="$(awk -v p="${PROFILE}_" '$2 ~ "^"p && $2 ~ /\.raw\.zst$/ && $2 !~ /usr/ {print $2; exit}' "${OFFLINE_DIR}/SHA256SUMS")"
+        if ! validate_safe_filename "$OFFLINE_IMAGE" || [ ! -f "${OFFLINE_DIR}/${OFFLINE_IMAGE}" ]; then
+            printf '%b[ERROR] Offline image for %s missing or invalid in %s.%b\n' "$C_ERR" "$PROFILE" "$OFFLINE_DIR" "$C_RESET" >&2
+            exit 1
+        fi
+        (cd "$OFFLINE_DIR" && grep -E "[[:space:]]${OFFLINE_IMAGE}$" SHA256SUMS | sha256sum -c -)
+        printf '%b[dry-run]%b Offline USB image %s verified for profile %s. No disks modified.\n' "$C_OK" "$C_RESET" "$OFFLINE_IMAGE" "$PROFILE"
+    else
+        printf '%b[dry-run]%b Preflight finished for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
+    fi
     exit 0
 fi
 
@@ -157,17 +305,7 @@ echo ""
 if [ -z "$TARGET_DISK" ]; then
     read -r -p "Target disk device (e.g. /dev/nvme0n1 or /dev/sda): " TARGET_DISK
 fi
-if [ ! -b "$TARGET_DISK" ]; then
-    printf '%b[ERROR] %s is not a valid block device.%b\n' "$C_ERR" "$TARGET_DISK" "$C_RESET" >&2
-    exit 1
-fi
-
-DISK_BYTES="$(run_priv blockdev --getsize64 "$TARGET_DISK" 2>/dev/null || echo 0)"
-MIN_BYTES=$((30 * 1024 * 1024 * 1024))
-if [ "$DISK_BYTES" -gt 0 ] && [ "$DISK_BYTES" -lt "$MIN_BYTES" ]; then
-    printf '%b[ERROR] %s is smaller than the 30 GB minimum.%b\n' "$C_ERR" "$TARGET_DISK" "$C_RESET" >&2
-    exit 1
-fi
+validate_target_disk "$TARGET_DISK"
 
 read -r -p "Profile [${PROFILE}]: " USER_PROFILE
 PROFILE="${USER_PROFILE:-$PROFILE}"
@@ -183,8 +321,13 @@ fi
 WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
-printf '\n%b[1/3]%b Fetching SHA256SUMS...\n' "$C_ACCENT" "$C_RESET"
-curl -fsSL "${REPO_URL}/SHA256SUMS" | sed 's| \./| |g' > "${WORK_DIR}/SHA256SUMS"
+if [ -n "$OFFLINE_DIR" ]; then
+    printf '\n%b[1/3]%b Loading local SHA256SUMS from %s...\n' "$C_ACCENT" "$C_RESET" "$OFFLINE_DIR"
+    sed 's| \./| |g' "${OFFLINE_DIR}/SHA256SUMS" > "${WORK_DIR}/SHA256SUMS"
+else
+    printf '\n%b[1/3]%b Fetching SHA256SUMS...\n' "$C_ACCENT" "$C_RESET"
+    curl -fsSL "${REPO_URL}/SHA256SUMS" | sed 's| \./| |g' > "${WORK_DIR}/SHA256SUMS"
+fi
 
 IMAGE_FILE="$(awk -v p="${PROFILE}_" '$2 ~ "^"p && $2 ~ /\.raw\.zst$/ && $2 !~ /usr/ {print $2; exit}' "${WORK_DIR}/SHA256SUMS")"
 if ! validate_safe_filename "$IMAGE_FILE"; then
@@ -192,12 +335,19 @@ if ! validate_safe_filename "$IMAGE_FILE"; then
     exit 1
 fi
 
-printf '%b[2/3]%b Downloading and verifying %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE"
-curl -fL "${REPO_URL}/${IMAGE_FILE}" -o "${WORK_DIR}/${IMAGE_FILE}"
-(cd "$WORK_DIR" && grep -E "[[:space:]]${IMAGE_FILE}$" SHA256SUMS | sha256sum -c -)
+if [ -n "$OFFLINE_DIR" ]; then
+    printf '%b[2/3]%b Verifying offline USB image %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE"
+    IMAGE_SRC="${OFFLINE_DIR}/${IMAGE_FILE}"
+    (cd "$OFFLINE_DIR" && grep -E "[[:space:]]${IMAGE_FILE}$" SHA256SUMS | sha256sum -c -)
+else
+    printf '%b[2/3]%b Downloading and verifying %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE"
+    IMAGE_SRC="${WORK_DIR}/${IMAGE_FILE}"
+    curl -fL "${REPO_URL}/${IMAGE_FILE}" -o "$IMAGE_SRC"
+    (cd "$WORK_DIR" && grep -E "[[:space:]]${IMAGE_FILE}$" SHA256SUMS | sha256sum -c -)
+fi
 
 printf '%b[3/3]%b Flashing %s to %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE" "$TARGET_DISK"
-zstdcat "${WORK_DIR}/${IMAGE_FILE}" | run_priv dd of="$TARGET_DISK" bs=4M status=progress oflag=sync
+zstdcat "$IMAGE_SRC" | run_priv dd of="$TARGET_DISK" bs=4M status=progress oflag=sync
 run_priv sync
 run_priv partprobe "$TARGET_DISK" 2>/dev/null || true
 

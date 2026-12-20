@@ -51,11 +51,11 @@ CMD=(
     -m "$RAM_MB"
     -machine q35
     -device virtio-vga-gl
-    -display gtk,gl=on
+    -display "gtk,gl=on"
     -cdrom "$ISO_PATH"
     -boot d
-    -netdev user,id=net0
-    -device virtio-net-pci,netdev=net0
+    -netdev "user,id=net0"
+    -device "virtio-net-pci,netdev=net0"
 )
 
 if [ -n "$OVMF_CODE" ]; then

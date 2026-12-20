@@ -26,11 +26,13 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_install_detect_profiles_from_cpuinfo(self):
-        """Function `test_install_detect_profiles_from_cpuinfo`."""
+        """Verify x86-64-v3/v4/znver4 detection and strict rejection of SSE2-only CPUs."""
+        v3_flags = "sse2 ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm avx avx2 bmi1 bmi2 f16c fma movbe xsave lzcnt"
+        v4_flags = f"{v3_flags} avx512f avx512bw avx512cd avx512dq avx512vl"
         cases = [
-            ("vendor_id : AuthenticAMD\nflags : avx2 avx512f\n", "beonux-znver4"),
-            ("vendor_id : GenuineIntel\nflags : avx2 avx512f\n", "beonux-v4"),
-            ("vendor_id : GenuineIntel\nflags : sse4_2 avx2\n", "beonux-v3"),
+            (f"vendor_id : AuthenticAMD\nflags : {v4_flags}\n", "beonux-znver4"),
+            (f"vendor_id : GenuineIntel\nflags : {v4_flags}\n", "beonux-v4"),
+            (f"vendor_id : GenuineIntel\nflags : {v3_flags}\n", "beonux-v3"),
         ]
         for content, expected in cases:
             cpuinfo = self.dir / f"cpuinfo_{expected}"
@@ -44,6 +46,175 @@ class TestBeonuxISOTools(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertTrue(res.stdout.strip().startswith(expected), res.stdout)
+
+        # SSE2-only CPU MUST be rejected (never silently recommended x86-64-v3)
+        sse2_only = self.dir / "cpuinfo_sse2_only"
+        sse2_only.write_text("vendor_id : GenuineIntel\nflags : fpu vme de pse tsc msr pae sse sse2\n", encoding="utf-8")
+        bad = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--detect"],
+            capture_output=True,
+            text=True,
+            env=dict(os.environ, BEONUX_CPUINFO_FILE=str(sse2_only)),
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn("Unsupported CPU", bad.stderr)
+
+    def test_install_validate_target_disk_guards(self):
+        """Verify block-device safety rejects live medium, mounted disks, partitions, and tiny disks."""
+        import json
+
+        table = {
+            "blockdevices": [
+                {
+                    "name": "sda",
+                    "path": "/dev/sda",
+                    "type": "disk",
+                    "size": 64 * 1024**3,
+                    "mountpoints": [None],
+                    "children": [
+                        {
+                            "name": "sda1",
+                            "path": "/dev/sda1",
+                            "type": "part",
+                            "size": 64 * 1024**3,
+                            "mountpoints": ["/run/archiso/bootmnt"],
+                        }
+                    ],
+                },
+                {
+                    "name": "nvme0n1",
+                    "path": "/dev/nvme0n1",
+                    "type": "disk",
+                    "size": 256 * 1024**3,
+                    "mountpoints": [None],
+                    "children": [],
+                },
+                {
+                    "name": "sdb",
+                    "path": "/dev/sdb",
+                    "type": "disk",
+                    "size": 16 * 1024**3,
+                    "mountpoints": [None],
+                    "children": [],
+                },
+            ]
+        }
+        lsblk_file = self.dir / "lsblk.json"
+        lsblk_file.write_text(json.dumps(table), encoding="utf-8")
+        env = dict(os.environ, BEONUX_LSBLK_JSON=str(lsblk_file))
+
+        # Eligible unused 256 GB whole disk passes
+        ok = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--validate-disk", "/dev/nvme0n1"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("Eligible target disk", ok.stdout)
+
+        # Live medium disk (/run/archiso/bootmnt) MUST be rejected
+        live = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--validate-disk", "/dev/sda"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(live.returncode, 0)
+        self.assertIn("active mountpoints", live.stderr)
+
+        # Partition (/dev/sda1) MUST be rejected
+        part = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--validate-disk", "/dev/sda1"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(part.returncode, 0)
+        self.assertIn("type=disk", part.stderr)
+
+        # Undersized 16 GB disk MUST be rejected
+        tiny = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--validate-disk", "/dev/sdb"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(tiny.returncode, 0)
+        self.assertIn("minimum 30.0 GB", tiny.stderr)
+
+    def test_install_offline_usb_mode_verifies_checksum_without_network(self):
+        """Verify airplane-mode offline install validates local SHA256SUMS and rejects tampering."""
+        offline_dir = self.dir / "offline_usb"
+        offline_dir.mkdir()
+        img = offline_dir / "beonux-v3_0.0.1.raw.zst"
+        img.write_bytes(b"mock-signed-beonux-v3-image")
+        digest = hashlib.sha256(b"mock-signed-beonux-v3-image").hexdigest()
+        (offline_dir / "SHA256SUMS").write_text(f"{digest}  {img.name}\n", encoding="utf-8")
+
+        meminfo = self.dir / "meminfo"
+        meminfo.write_text("MemTotal: 8388608 kB\n", encoding="utf-8")
+        v3_flags = "sse2 ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm avx avx2 bmi1 bmi2 f16c fma movbe xsave lzcnt"
+        cpuinfo = self.dir / "cpuinfo_v3"
+        cpuinfo.write_text(f"vendor_id : GenuineIntel\nflags : {v3_flags}\n", encoding="utf-8")
+        env = dict(
+            os.environ,
+            BEONUX_MEMINFO_FILE=str(meminfo),
+            BEONUX_CPUINFO_FILE=str(cpuinfo),
+        )
+
+        ok = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir)],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("Offline USB media", ok.stdout)
+        self.assertIn("Offline USB image beonux-v3_0.0.1.raw.zst verified", ok.stdout)
+
+        # Tampering with offline image MUST fail verification
+        img.write_bytes(b"tampered-image")
+        bad = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir)],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+
+    def test_hwcheck_distinguishes_passed_failed_and_untested_locally(self):
+        """Verify beonux-hwcheck runs locally without mounting drives and classifies all probes."""
+        import json
+
+        hwcheck_bin = ROOT / "bin" / "beonux-hwcheck"
+        vendor = self.dir / "sys_vendor"
+        vendor.write_text("Apple Inc.\n", encoding="utf-8")
+        product = self.dir / "product_name"
+        product.write_text("MacBookAir8,2\n", encoding="utf-8")
+        power = self.dir / "power_state"
+        power.write_text("freeze mem disk\n", encoding="utf-8")
+        snd = self.dir / "asound"
+        snd.mkdir()
+        (snd / "cards").write_text(" 0 [PCH]: HDA-Intel - HDA Intel PCH\n", encoding="utf-8")
+        net = self.dir / "net"
+        (net / "wlan0" / "wireless").mkdir(parents=True)
+        backlight = self.dir / "backlight"
+        (backlight / "intel_backlight").mkdir(parents=True)
+        cpuinfo = self.dir / "cpuinfo_sse2"
+        cpuinfo.write_text("vendor_id : GenuineIntel\nflags : sse sse2\n", encoding="utf-8")
+
+        env = dict(
+            os.environ,
+            BEONUX_SYS_VENDOR_FILE=str(vendor),
+            BEONUX_PRODUCT_NAME_FILE=str(product),
+            BEONUX_POWER_STATE_FILE=str(power),
+            BEONUX_SND_DIR=str(snd),
+            BEONUX_NET_DIR=str(net),
+            BEONUX_BACKLIGHT_DIR=str(backlight),
+            BEONUX_CPUINFO_FILE=str(cpuinfo),
+        )
+        res = subprocess.run(["bash", str(hwcheck_bin), "--json"], capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        data = json.loads(res.stdout)
+        self.assertEqual(data["schema"], "beonux.hwcheck.v1")
+        self.assertEqual(data["headline"], "Try it on this Mac")
+        self.assertTrue(data["local_only"])
+        self.assertFalse(data["internal_drives_mounted"])
+        self.assertEqual(data["checks"]["cpu_tier"]["status"], "failed")
+        self.assertEqual(data["checks"]["audio_output"]["status"], "passed")
+        self.assertEqual(data["checks"]["microphone"]["status"], "untested")
+        self.assertEqual(data["checks"]["wifi"]["status"], "passed")
+        self.assertEqual(data["checks"]["brightness"]["status"], "passed")
+        self.assertEqual(data["checks"]["suspend"]["status"], "passed")
 
     def test_install_dry_run_is_non_destructive(self):
         """Function `test_install_dry_run_is_non_destructive`."""
