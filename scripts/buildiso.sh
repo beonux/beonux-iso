@@ -7,23 +7,26 @@ PROFILE="desktop"
 VERBOSE=""
 WORK_DIR="/tmp/beonux-archiso-work"
 OUT_DIR="${ROOT_DIR}/out"
+OFFLINE_IMAGES_DIR="${BEONUX_OFFLINE_IMAGES_DIR:-}"
 
 usage() {
     cat <<'EOF'
-Usage: sudo ./scripts/buildiso.sh [-p desktop] [-v] [-w WORK_DIR] [-o OUT_DIR]
-  -p PROFILE   ISO profile (default: desktop)
-  -v           Verbose mkarchiso output
-  -w WORK_DIR  mkarchiso work directory (default: /tmp/beonux-archiso-work)
-  -o OUT_DIR   Output directory for .iso and .sha256 (default: ./out)
+Usage: sudo ./scripts/buildiso.sh [-p desktop] [-v] [-w WORK_DIR] [-o OUT_DIR] [-i OFFLINE_IMAGES_DIR]
+  -p PROFILE            ISO profile (default: desktop)
+  -v                    Verbose mkarchiso output
+  -w WORK_DIR           mkarchiso work directory (default: /tmp/beonux-archiso-work)
+  -o OUT_DIR            Output directory for .iso and .sha256 (default: ./out)
+  -i OFFLINE_IMAGES_DIR Directory containing signed tier .raw.zst, SHA256SUMS, and signature
 EOF
 }
 
-while getopts "p:vw:o:h" opt; do
+while getopts "p:vw:o:i:h" opt; do
     case "$opt" in
         p) PROFILE="$OPTARG" ;;
         v) VERBOSE="-v" ;;
         w) WORK_DIR="$OPTARG" ;;
         o) OUT_DIR="$OPTARG" ;;
+        i) OFFLINE_IMAGES_DIR="$OPTARG" ;;
         h) usage; exit 0 ;;
         *) usage >&2; exit 1 ;;
     esac
@@ -52,10 +55,15 @@ trap 'rm -rf "$STAGE_DIR"' EXIT
 cp -a "${ROOT_DIR}/archiso/." "${STAGE_DIR}/"
 mkdir -p "${STAGE_DIR}/airootfs/usr/share/beonux/shell" "${STAGE_DIR}/airootfs/usr/local/bin"
 
-bash "${ROOT_DIR}/scripts/stage-desktop.sh" "${ROOT_DIR}/.." "${STAGE_DIR}/airootfs"
+bash "${ROOT_DIR}/scripts/stage-desktop.sh" "${ROOT_DIR}/.." "${STAGE_DIR}/airootfs" "$OFFLINE_IMAGES_DIR"
 
-# Sync beonux-install from this repo, plus beonux-upgrade / beonux-ctl if built in sibling checkouts
+# Sync beonux-install & beonux-hwcheck from this repo, plus beonux-upgrade / beonux-ctl if built
 install -Dm0755 "${ROOT_DIR}/bin/beonux-install" "${STAGE_DIR}/airootfs/usr/local/bin/beonux-install"
+install -Dm0755 "${ROOT_DIR}/bin/beonux-hwcheck" "${STAGE_DIR}/airootfs/usr/local/bin/beonux-hwcheck"
+if [ -n "$OFFLINE_IMAGES_DIR" ] && [ -f "${OFFLINE_IMAGES_DIR}/SHA256SUMS" ]; then
+    mkdir -p "${STAGE_DIR}/beonux-images"
+    cp -a "${OFFLINE_IMAGES_DIR}/." "${STAGE_DIR}/beonux-images/"
+fi
 if [ -x "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-upgrade" ]; then
     install -Dm0755 "${ROOT_DIR}/../beonux-upgrade/target/release/beonux-upgrade" \
         "${STAGE_DIR}/airootfs/usr/local/bin/beonux-upgrade"

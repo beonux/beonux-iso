@@ -317,8 +317,14 @@ class TestBeonuxISOTools(unittest.TestCase):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
 
+        offline_bundle = self.dir / "offline_bundle"
+        offline_bundle.mkdir()
+        (offline_bundle / "SHA256SUMS").write_text("0" * 64 + "  beonux-v3_0.0.1.raw.zst\n", encoding="utf-8")
+        (offline_bundle / "beonux-v3_0.0.1.raw.zst").write_bytes(b"img")
+        (offline_bundle / "beonux-release.pub").write_text("PUBKEY\n", encoding="utf-8")
+
         res = subprocess.run(
-            ["bash", str(STAGE_SCRIPT), str(src), str(airootfs)],
+            ["bash", str(STAGE_SCRIPT), str(src), str(airootfs), str(offline_bundle)],
             capture_output=True,
             text=True,
         )
@@ -326,6 +332,13 @@ class TestBeonuxISOTools(unittest.TestCase):
         for expected in (
             "usr/bin/beonux-assist",
             "usr/bin/beonux-search",
+            "usr/local/bin/beonux-install",
+            "usr/local/bin/beonux-hwcheck",
+            "usr/share/applications/beonux-hwcheck.desktop",
+            "usr/share/applications/beonux-install.desktop",
+            "usr/share/beonux/offline-images/SHA256SUMS",
+            "usr/share/beonux/offline-images/beonux-v3_0.0.1.raw.zst",
+            "usr/share/beonux/keys/beonux-release.pub",
             "usr/lib/systemd/user/beonux-ai.service",
             "etc/zsh/beonux-shift-tab.zsh",
             "etc/ssh/ssh_config.d/10-beonux-pqc.conf",
@@ -335,6 +348,59 @@ class TestBeonuxISOTools(unittest.TestCase):
             "usr/share/icons/beonux-dark/index.theme",
         ):
             self.assertTrue((airootfs / expected).is_file(), f"missing staged {expected}")
+
+    def test_install_authenticates_cryptographic_release_signature(self):
+        """Verify offline installer authenticates Ed25519 signature on SHA256SUMS and rejects forgery."""
+        offline_dir = self.dir / "signed_usb"
+        offline_dir.mkdir()
+        img = offline_dir / "beonux-v3_0.0.1.raw.zst"
+        img.write_bytes(b"signed-beonux-v3-payload")
+        digest = hashlib.sha256(b"signed-beonux-v3-payload").hexdigest()
+        sums = offline_dir / "SHA256SUMS"
+        sums.write_text(f"{digest}  {img.name}\n", encoding="utf-8")
+
+        priv = self.dir / "release.key"
+        pub = offline_dir / "beonux-release.pub"
+        sig = offline_dir / "SHA256SUMS.sig"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(priv)], check=True, capture_output=True)
+        subprocess.run(["openssl", "pkey", "-in", str(priv), "-pubout", "-out", str(pub)], check=True, capture_output=True)
+        subprocess.run(
+            ["openssl", "pkeyutl", "-sign", "-inkey", str(priv), "-rawin", "-in", str(sums), "-out", str(sig)],
+            check=True,
+            capture_output=True,
+        )
+
+        meminfo = self.dir / "meminfo"
+        meminfo.write_text("MemTotal: 8388608 kB\n", encoding="utf-8")
+        v3_flags = "sse2 ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm avx avx2 bmi1 bmi2 f16c fma movbe xsave lzcnt"
+        cpuinfo = self.dir / "cpuinfo_v3"
+        cpuinfo.write_text(f"vendor_id : GenuineIntel\nflags : {v3_flags}\n", encoding="utf-8")
+        env = dict(os.environ, BEONUX_MEMINFO_FILE=str(meminfo), BEONUX_CPUINFO_FILE=str(cpuinfo))
+
+        ok = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("Cryptographic signature verified", ok.stdout)
+
+        # Tampered signature MUST be rejected
+        sig.write_bytes(b"\x00" * 64)
+        bad_sig = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(bad_sig.returncode, 0)
+        self.assertIn("signature verification FAILED", bad_sig.stderr)
+
+        # Missing signature with --require-signature MUST be rejected
+        sig.unlink()
+        missing_sig = subprocess.run(
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertNotEqual(missing_sig.returncode, 0)
+        self.assertIn("signature or public key is missing", missing_sig.stderr)
 
     def test_archiso_packages_include_core_mvp(self):
         """Function `test_archiso_packages_include_core_mvp`."""

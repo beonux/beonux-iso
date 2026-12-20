@@ -4,6 +4,8 @@ set -euo pipefail
 
 source_root=${1:?expected sibling checkout directory}
 airootfs=${2:?expected airootfs directory}
+offline_images_dir=${3:-${BEONUX_OFFLINE_IMAGES_DIR:-}}
+iso_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dest="$airootfs/usr/share"
 settings=beonux-settings/usr/share/beonux
 icons=beonux-icons/themes
@@ -52,4 +54,47 @@ plugin="$source_root/beonux-shell/shell/PLUGINS/BeonuxAI"
 if [[ -f "$plugin/plugin.json" ]]; then
     mkdir -p "$dest/beonux/shell/PLUGINS"
     cp -a "$plugin" "$dest/beonux/shell/PLUGINS/"
+fi
+
+# Stage live installer, local hardware check ("Try it on this Mac/PC"), and desktop entries
+mkdir -p "$airootfs/usr/local/bin" "$dest/applications"
+if [[ -f "$iso_repo_dir/bin/beonux-install" ]]; then
+    install -m755 "$iso_repo_dir/bin/beonux-install" "$airootfs/usr/local/bin/beonux-install"
+fi
+if [[ -f "$iso_repo_dir/bin/beonux-hwcheck" ]]; then
+    install -m755 "$iso_repo_dir/bin/beonux-hwcheck" "$airootfs/usr/local/bin/beonux-hwcheck"
+fi
+cat > "$dest/applications/beonux-hwcheck.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Beonux Hardware Check
+Comment=Try it on this Mac or PC (local-only hardware check)
+Exec=kitty -e /usr/local/bin/beonux-hwcheck
+Icon=computer
+Terminal=false
+Categories=System;Utility;
+EOF
+cat > "$dest/applications/beonux-install.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Install Beonux OS
+Comment=Install the verified Beonux system offline or online
+Exec=kitty -e /usr/local/bin/beonux-install
+Icon=system-software-install
+Terminal=false
+Categories=System;
+EOF
+
+# Stage signed offline tier image, SHA256SUMS, signature, and trust anchor when provided
+if [[ -n "$offline_images_dir" ]]; then
+    if [[ ! -f "$offline_images_dir/SHA256SUMS" ]]; then
+        printf 'Offline images directory %s is missing SHA256SUMS.\n' "$offline_images_dir" >&2
+        exit 1
+    fi
+    mkdir -p "$dest/beonux/offline-images"
+    cp -a "$offline_images_dir/." "$dest/beonux/offline-images/"
+    if [[ -f "$offline_images_dir/beonux-release.pub" ]]; then
+        mkdir -p "$dest/beonux/keys"
+        install -m644 "$offline_images_dir/beonux-release.pub" "$dest/beonux/keys/beonux-release.pub"
+    fi
 fi
