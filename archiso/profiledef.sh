@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034
 iso_name="beonux-desktop"
 iso_label="BEONUX_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"
-iso_publisher="Beonux <https://beonux.org>"
+iso_publisher="Beonux <https://beonux.com>"
 iso_application="Beonux Live/Install ISO (Desktop Edition)"
 iso_version="${BEONUX_VERSION:-0.0.1}"
 install_dir="arch"

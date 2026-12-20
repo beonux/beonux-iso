@@ -2,6 +2,8 @@
 
 check:
 	@python3 scripts/check-readme.py
+	@bash -n buildiso.sh
+	@bash -n testiso.sh
 	@bash -n archiso/profiledef.sh
 	@bash -n archiso/airootfs/usr/local/bin/beonux-live-session
 	@bash -n archiso/airootfs/etc/profile.d/beonux-live-autostart.sh

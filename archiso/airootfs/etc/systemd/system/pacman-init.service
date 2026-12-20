@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialise pacman keyring on Beonux Live ISO
+Before=multi-user.target
+ConditionFirstBoot=yes
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinux cachyos
+
+[Install]
+WantedBy=multi-user.target

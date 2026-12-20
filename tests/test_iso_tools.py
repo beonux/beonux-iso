@@ -159,6 +159,31 @@ class TestBeonuxISOTools(unittest.TestCase):
         for required in ("linux-cachyos", "linux-lts", "linux-t2", "niri", "quickshell", "fuse2", "fuse3", "distrobox", "podman", "tmux", "llama.cpp"):
             self.assertIn(required, pkgs, f"missing package {required}")
 
+    def test_cachyos_live_iso_boot_and_readonly_invariants(self):
+        # Ventoy loopback + UEFI systemd-boot entries + root buildiso.sh/testiso.sh
+        for rel in (
+            "buildiso.sh",
+            "testiso.sh",
+            "archiso/grub/grub.cfg",
+            "archiso/grub/loopback.cfg",
+            "archiso/efiboot/loader/loader.conf",
+            "archiso/efiboot/loader/entries/01-beonux-cachyos.conf",
+            "archiso/efiboot/loader/entries/02-beonux-t2.conf",
+            "archiso/efiboot/loader/entries/03-beonux-lts.conf",
+            "archiso/efiboot/loader/entries/04-beonux-nomodeset.conf",
+            "archiso/airootfs/etc/mkinitcpio.conf.d/archiso.conf",
+            "archiso/airootfs/etc/systemd/journald.conf.d/volatile-storage.conf",
+            "archiso/airootfs/etc/systemd/logind.conf.d/do-not-suspend.conf",
+            "archiso/airootfs/etc/polkit-1/rules.d/49-beonux-live.rules",
+            "archiso/airootfs/etc/systemd/system/pacman-init.service",
+        ):
+            self.assertTrue((ROOT / rel).is_file(), f"missing {rel}")
+
+        # Verify systemd-gpt-auto-generator is masked to /dev/null so live boot never touches internal disks
+        gpt_gen = ROOT / "archiso/airootfs/etc/systemd/system-generators/systemd-gpt-auto-generator"
+        self.assertTrue(gpt_gen.is_symlink(), "systemd-gpt-auto-generator must be masked symlink")
+        self.assertEqual(os.readlink(gpt_gen), "/dev/null")
+
 
 if __name__ == "__main__":
     unittest.main()
