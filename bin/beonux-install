@@ -4,7 +4,7 @@
 # Installs Niri + Beonux Shell with verified SHA256SUMS and LUKS2 + TPM2 on first boot.
 set -euo pipefail
 
-REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/sebastienrousseau/beonux/releases/latest/download}"
+REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-iso/releases/latest/download}"
 
 # Beonux Dusk & Porcelain ANSI truecolor palette
 C_ACCENT='\033[38;2;156;162;255m'
