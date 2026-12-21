@@ -1,3 +1,4 @@
+TIER ?= beonux-v3
 .PHONY: check test iso verify test-vm
 
 check:
@@ -20,7 +21,11 @@ test: check
 	@python3 -m unittest discover -s tests -v
 
 iso:
-	@sudo bash scripts/buildiso.sh -p desktop -v -w /tmp/beonux-archiso-work
+	@sudo bash scripts/buildiso.sh -p desktop -v -w /tmp/beonux-archiso-work -i "$(IMAGES)" -k "$(PUBLIC_KEY)" -t "$(TIER)"
+
+.PHONY: iso-preview
+iso-preview:
+	@sudo bash scripts/buildiso.sh -p desktop -v -w /tmp/beonux-archiso-work -n
 
 verify:
 	@bash scripts/verify-iso.sh "$(ISO)"

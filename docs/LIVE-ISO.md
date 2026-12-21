@@ -15,10 +15,20 @@ make -C beonux-shell beonux-shell
 cd beonux-iso
 make check
 bash scripts/stage-desktop.sh .. "$(mktemp -d)"
-make iso
+make iso-preview
 ```
 
 Record the four revisions. The staging step checks the shell overlay, both icon themes and the settings. The builder writes an ISO and checksum under `out/`. Check the digest against a trusted source before use. A checksum distributed beside the file detects accidental corruption. It cannot establish who published it.
+
+## Build offline release media
+
+Use an authenticated Core bundle for the selected tier. Obtain the release public key independently from the release signer. On the Arch builder, run:
+
+```sh
+make iso IMAGES=/path/to/core-bundle PUBLIC_KEY=/path/to/trusted-release.pub TIER=beonux-v3
+```
+
+For the AMD image, select `TIER=beonux-znver4`. Each USB carries its own tier. The builder checks the manifest signature and the copied disk image before running archiso. A production build requires the bundle and key. The preview target above builds network-install media. Boot the final ISO without networking, check the build ID after installation and record its digest before promotion.
 
 ## Take a look around
 

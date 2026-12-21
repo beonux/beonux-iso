@@ -234,9 +234,9 @@ class TestBeonuxISOTools(unittest.TestCase):
             capture_output=True,
             text=True,
         )
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("[dry-run]", res.stdout)
-        self.assertIn("beonux-v3", res.stdout)
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("Stable internet required", res.stderr)
+        self.assertNotIn("Flashing", res.stdout)
 
     def test_verify_iso_accepts_valid_and_rejects_corrupt_checksum(self):
         """Function `test_verify_iso_accepts_valid_and_rejects_corrupt_checksum`."""
@@ -327,17 +327,25 @@ class TestBeonuxISOTools(unittest.TestCase):
 
         offline_bundle = self.dir / "offline_bundle"
         offline_bundle.mkdir()
-        (offline_bundle / "SHA256SUMS").write_text("0" * 64 + "  beonux-v3_0.0.1.raw.zst\n", encoding="utf-8")
-        (offline_bundle / "SHA256SUMS.sig").write_bytes(b"mock-sig")
-        (offline_bundle / "beonux-v3_0.0.1.raw.zst").write_bytes(b"img")
-        (offline_bundle / "beonux-release.pub").write_text("PUBKEY\n", encoding="utf-8")
+        image = offline_bundle / "beonux-v3_0.0.1.raw.zst"
+        image.write_bytes(b"img")
+        sums = offline_bundle / "SHA256SUMS"
+        sums.write_text(f"{hashlib.sha256(image.read_bytes()).hexdigest()}  {image.name}\n")
+        private = self.dir / "fixture.key"
+        trusted = self.dir / "trusted.pub"
+        subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", private], check=True)
+        subprocess.run(["openssl", "pkey", "-in", private, "-pubout", "-out", trusted], check=True)
+        subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", private,
+                        "-in", sums, "-out", offline_bundle / "SHA256SUMS.sig"], check=True)
+        (offline_bundle / "unrelated-file").write_text("excluded from ISO")
 
         res = subprocess.run(
-            ["bash", str(STAGE_SCRIPT), str(src), str(airootfs), str(offline_bundle)],
+            ["bash", str(STAGE_SCRIPT), str(src), str(airootfs), str(offline_bundle), str(trusted)],
             capture_output=True,
             text=True,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertFalse((airootfs / "usr/share/beonux/offline-images/unrelated-file").exists())
         for expected in (
             "usr/bin/beonux-assist",
             "usr/bin/beonux-search",
@@ -369,7 +377,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         sums.write_text(f"{digest}  {img.name}\n", encoding="utf-8")
 
         priv = self.dir / "release.key"
-        pub = offline_dir / "beonux-release.pub"
+        pub = self.dir / "trusted-release.pub"
         sig = offline_dir / "SHA256SUMS.sig"
         subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(priv)], check=True, capture_output=True)
         subprocess.run(["openssl", "pkey", "-in", str(priv), "-pubout", "-out", str(pub)], check=True, capture_output=True)
@@ -387,16 +395,16 @@ class TestBeonuxISOTools(unittest.TestCase):
         env = dict(os.environ, BEONUX_MEMINFO_FILE=str(meminfo), BEONUX_CPUINFO_FILE=str(cpuinfo))
 
         ok = subprocess.run(
-            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature", "--pubkey", str(pub)],
             capture_output=True, text=True, env=env,
         )
         self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertIn("Cryptographic signature verified", ok.stdout)
+        self.assertIn("Cryptographic signature verified", ok.stderr)
 
         # Tampered signature MUST be rejected
         sig.write_bytes(b"\x00" * 64)
         bad_sig = subprocess.run(
-            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature", "--pubkey", str(pub)],
             capture_output=True, text=True, env=env,
         )
         self.assertNotEqual(bad_sig.returncode, 0)
@@ -405,7 +413,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         # Missing signature with --require-signature MUST be rejected
         sig.unlink()
         missing_sig = subprocess.run(
-            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature"],
+            ["bash", str(INSTALL_BIN), "--dry-run", "--offline-dir", str(offline_dir), "--require-signature", "--pubkey", str(pub)],
             capture_output=True, text=True, env=env,
         )
         self.assertNotEqual(missing_sig.returncode, 0)

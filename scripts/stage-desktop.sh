@@ -85,26 +85,26 @@ Terminal=false
 Categories=System;
 EOF
 
-# Stage signed offline tier image, SHA256SUMS, signature, and trust anchor when provided
+# The builder supplies the trusted public key independently of the release bundle.
 if [[ -n "$offline_images_dir" ]]; then
-    if [[ ! -f "$offline_images_dir/SHA256SUMS" ]]; then
-        printf 'Offline images directory %s is missing SHA256SUMS.\n' "$offline_images_dir" >&2
-        exit 1
-    fi
-    if [[ "${BEONUX_ALLOW_UNSIGNED_STAGE:-0}" != "1" ]]; then
-        has_sig=0
-        for sig in SHA256SUMS.sig SHA256SUMS.minisig SHA256SUMS.asc; do
-            [[ -f "$offline_images_dir/$sig" ]] && has_sig=1
-        done
-        if [[ "$has_sig" -ne 1 || ! -f "$offline_images_dir/beonux-release.pub" ]]; then
-            printf 'Offline images directory %s must include a release signature (SHA256SUMS.sig/.minisig/.asc) and beonux-release.pub.\n' "$offline_images_dir" >&2
-            exit 1
+    trusted_key=${4:-${BEONUX_RELEASE_PUBKEY:-}}
+    [[ -s "$trusted_key" ]] || { echo "Supply the trusted release public key." >&2; exit 1; }
+    bundle="$dest/beonux/offline-images"
+    mkdir -p "$bundle" "$dest/beonux/keys"
+    install -m644 "$trusted_key" "$dest/beonux/keys/beonux-release.pub"
+    install -m644 "$offline_images_dir/SHA256SUMS" "$bundle/SHA256SUMS"
+    for sig in SHA256SUMS.sig SHA256SUMS.minisig SHA256SUMS.asc; do
+        if [[ -f "$offline_images_dir/$sig" ]]; then
+            install -m644 "$offline_images_dir/$sig" "$bundle/$sig"
         fi
-    fi
-    mkdir -p "$dest/beonux/offline-images"
-    cp -a "$offline_images_dir/." "$dest/beonux/offline-images/"
-    if [[ -f "$offline_images_dir/beonux-release.pub" ]]; then
-        mkdir -p "$dest/beonux/keys"
-        install -m644 "$offline_images_dir/beonux-release.pub" "$dest/beonux/keys/beonux-release.pub"
-    fi
+    done
+    profile=${5:-beonux-v3}
+    case "$profile" in beonux-v3|beonux-znver4) ;; *) echo "Unsupported ISO tier: $profile" >&2; exit 1 ;; esac
+    image=$(bash "$iso_repo_dir/bin/beonux-install" --verify-image --require-signature \
+        --offline-dir "$offline_images_dir" --pubkey "$trusted_key" --profile "$profile")
+    install -m644 "$offline_images_dir/$image" "$bundle/$image"
+    # Validate copied bytes as well as the source before ISO generation.
+    bash "$iso_repo_dir/bin/beonux-install" --verify-image --require-signature \
+        --offline-dir "$bundle" --pubkey "$dest/beonux/keys/beonux-release.pub" --profile "$profile" >/dev/null
+    printf '%s\n' "$profile" > "$bundle/profile"
 fi

@@ -10,6 +10,7 @@ PUBKEY_FILE="${BEONUX_RELEASE_PUBKEY:-}"
 REQUIRE_SIGNATURE="${BEONUX_REQUIRE_SIGNATURE:-1}"
 DRY_RUN=0
 DETECT_ONLY=0
+VERIFY_IMAGE=0
 VALIDATE_DISK=""
 PROFILE=""
 TARGET_DISK=""
@@ -38,6 +39,7 @@ usage() {
     cat <<'EOF'
 Usage: beonux-install [OPTIONS]
   --detect               Print detected CPU/hardware profile and exit (fails below x86-64-v3)
+  --verify-image         Authenticate and verify the selected offline image, then print its filename
   --validate-disk DEV    Verify target block device is an eligible unused whole disk and exit
   --offline-dir DIR      Install offline from local USB/directory containing SHA256SUMS + image
   --pubkey FILE          Release signing public key (PEM/minisign) used to authenticate SHA256SUMS
@@ -54,6 +56,7 @@ EOF
 while [ $# -gt 0 ]; do
     case "$1" in
         --detect) DETECT_ONLY=1; shift ;;
+        --verify-image) VERIFY_IMAGE=1; shift ;;
         --validate-disk) VALIDATE_DISK="${2:?--validate-disk requires a device path}"; shift 2 ;;
         --offline-dir) OFFLINE_DIR="${2:?--offline-dir requires a directory path}"; shift 2 ;;
         --pubkey) PUBKEY_FILE="${2:?--pubkey requires a file path}"; shift 2 ;;
@@ -211,29 +214,11 @@ print(f"[OK] Eligible target disk: {target} (whole disk, unmounted, {size // (10
 PY
 }
 
-validate_safe_filename() {
-    local name="$1"
-    if [ -z "$name" ]; then
-        return 1
-    fi
-    case "$name" in
-        */*|*\\*|*..*|-*) return 1 ;;
-    esac
-    if ! printf '%s' "$name" | grep -Eq '^[A-Za-z0-9._-]+$'; then
-        return 1
-    fi
-    return 0
-}
-
 verify_manifest_signature() {
     local sums_file="$1"
     local source_dir="$2"
     local pubkey="$PUBKEY_FILE"
     local sig_file=""
-
-    if [ -z "$pubkey" ] && [ -f "${source_dir}/beonux-release.pub" ]; then
-        pubkey="${source_dir}/beonux-release.pub"
-    fi
 
     for cand in "${source_dir}/SHA256SUMS.sig" "${source_dir}/SHA256SUMS.minisig" "${source_dir}/SHA256SUMS.asc"; do
         if [ -f "$cand" ]; then
@@ -262,7 +247,12 @@ verify_manifest_signature() {
             printf '%b[ERROR] gpg is required to verify %s.%b\n' "$C_ERR" "$sig_file" "$C_RESET" >&2
             return 1
         fi
-        gpg --verify "$sig_file" "$sums_file" >/dev/null 2>&1
+        (
+            keyhome=$(mktemp -d)
+            trap 'rm -rf "$keyhome"' EXIT
+            gpg --batch --homedir "$keyhome" --import "$pubkey" >/dev/null 2>&1 &&
+                gpg --batch --homedir "$keyhome" --verify "$sig_file" "$sums_file"
+        ) || return 1
     else
         if ! command -v openssl >/dev/null 2>&1; then
             printf '%b[ERROR] openssl is required to verify %s.%b\n' "$C_ERR" "$sig_file" "$C_RESET" >&2
@@ -279,6 +269,46 @@ verify_manifest_signature() {
     printf '%b[OK]%b Cryptographic signature verified (%s with %s)\n' "$C_OK" "$C_RESET" "$(basename "$sig_file")" "$(basename "$pubkey")"
     return 0
 }
+
+# Select exactly one whole-disk payload. Partition and verity payloads share the same manifest.
+image_record() {
+    local sums=$1 profile=$2
+    case "$profile" in beonux-v3|beonux-v4|beonux-znver4) ;; *) return 1 ;; esac
+    awk -v profile="$profile" '
+        { name=$2; sub(/^\*/, "", name); sub(/^\.\//, "", name) }
+        name ~ ("^" profile "_[0-9]+(\\.[0-9]+)*(-dev\\.[0-9]+)?\\.raw\\.zst$") {
+            if (length($1) != 64 || $1 ~ /[^0-9a-fA-F]/) exit 2
+            count++; record=$1 "  " name
+        }
+        END { if (count != 1) exit 1; print record }
+    ' "$sums"
+}
+
+verify_offline_image() {
+    verify_manifest_signature "$OFFLINE_DIR/SHA256SUMS" "$OFFLINE_DIR" >&2 || return 1
+    local record
+    record=$(image_record "$OFFLINE_DIR/SHA256SUMS" "$PROFILE") || return 1
+    (cd "$OFFLINE_DIR" && printf '%s\n' "$record" | sha256sum -c - >&2) || return 1
+    printf '%s\n' "${record#*  }"
+}
+
+fetch_release_manifest() {
+    local dest=$1 suffix
+    curl -fsSL "${REPO_URL}/SHA256SUMS" -o "$dest/SHA256SUMS" || return 1
+    for suffix in sig asc minisig; do
+        if curl -fsSL "${REPO_URL}/SHA256SUMS.$suffix" -o "$dest/signature.tmp" 2>/dev/null; then
+            mv "$dest/signature.tmp" "$dest/SHA256SUMS.$suffix"
+            break
+        fi
+    done
+    verify_manifest_signature "$dest/SHA256SUMS" "$dest"
+}
+
+if [ "$VERIFY_IMAGE" -eq 1 ]; then
+    [ -n "$OFFLINE_DIR" ] && [ -n "$PROFILE" ] || { echo "Supply --offline-dir and --profile." >&2; exit 1; }
+    verify_offline_image
+    exit
+fi
 
 if [ -n "$VALIDATE_DISK" ]; then
     validate_target_disk "$VALIDATE_DISK"
@@ -312,6 +342,7 @@ preflight() {
     fi
 
     if [ ! -d /sys/firmware/efi ]; then
+        if [[ "$DRY_RUN" == 0 ]]; then echo 'Installation requires UEFI. Reboot the USB in UEFI mode.' >&2; exit 1; fi
         printf '%b[WARN] Legacy BIOS boot detected; Beonux target images require UEFI.%b\n' "$C_WARN" "$C_RESET"
     else
         printf '%b[OK]%b Firmware: UEFI\n' "$C_OK" "$C_RESET"
@@ -331,10 +362,6 @@ preflight() {
     fi
 
     if ! curl -fsSIL --max-time 8 "${REPO_URL}/SHA256SUMS" >/dev/null 2>&1; then
-        if [ "$DRY_RUN" -eq 1 ]; then
-            printf '%b[WARN] Release manifest %s/SHA256SUMS unreachable (continuing in --dry-run).%b\n' "$C_WARN" "$REPO_URL" "$C_RESET"
-            return 0
-        fi
         printf '%b[ERROR] Stable internet required to fetch Beonux Desktop Edition from %s (or pass --offline-dir).%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
         printf '%bConnect via Wi-Fi (iwctl / nmcli) or Ethernet, then re-run beonux-install.%b\n' "$C_MUTED" "$C_RESET" >&2
         exit 1
@@ -348,20 +375,31 @@ printf '%b  Niri Wayland Compositor · Beonux Shell · Hermetic /usr%b\n\n' "$C_
 preflight
 
 RECOMMENDED="$(detect_profile)"
-PROFILE="${PROFILE:-$RECOMMENDED}"
+if [[ -z "$PROFILE" && -n "$OFFLINE_DIR" && -s "$OFFLINE_DIR/profile" ]]; then
+    read -r PROFILE < "$OFFLINE_DIR/profile"
+fi
+if [[ -z "$PROFILE" ]]; then
+    PROFILE=$RECOMMENDED
+    [[ "$PROFILE" != beonux-v4 ]] || PROFILE=beonux-v3
+fi
+check_profile() {
+    case "$PROFILE:$RECOMMENDED" in
+        beonux-v3:*|beonux-v4:beonux-v4|beonux-v4:beonux-znver4|beonux-znver4:beonux-znver4) ;;
+        *) echo "CPU does not support selected image: $PROFILE" >&2; return 1 ;;
+    esac
+}
+check_profile
 printf '%b[OK]%b Target CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$PROFILE" "$C_RESET"
 
 if [ "$DRY_RUN" -eq 1 ]; then
     if [ -n "$OFFLINE_DIR" ]; then
-        verify_manifest_signature "${OFFLINE_DIR}/SHA256SUMS" "$OFFLINE_DIR"
-        OFFLINE_IMAGE="$(awk -v p="${PROFILE}_" '$2 ~ "^"p && $2 ~ /\.raw\.zst$/ && $2 !~ /usr/ {print $2; exit}' "${OFFLINE_DIR}/SHA256SUMS")"
-        if ! validate_safe_filename "$OFFLINE_IMAGE" || [ ! -f "${OFFLINE_DIR}/${OFFLINE_IMAGE}" ]; then
-            printf '%b[ERROR] Offline image for %s missing or invalid in %s.%b\n' "$C_ERR" "$PROFILE" "$OFFLINE_DIR" "$C_RESET" >&2
-            exit 1
-        fi
-        (cd "$OFFLINE_DIR" && grep -E "[[:space:]]${OFFLINE_IMAGE}$" SHA256SUMS | sha256sum -c -)
+        OFFLINE_IMAGE=$(verify_offline_image) || { echo "Offline image verification failed." >&2; exit 1; }
         printf '%b[dry-run]%b Offline USB image %s verified for profile %s. No disks modified.\n' "$C_OK" "$C_RESET" "$OFFLINE_IMAGE" "$PROFILE"
     else
+        WORK_DIR="$(mktemp -d)"
+        trap 'rm -rf "$WORK_DIR"' EXIT
+        fetch_release_manifest "$WORK_DIR"
+        image_record "$WORK_DIR/SHA256SUMS" "$PROFILE" >/dev/null
         printf '%b[dry-run]%b Preflight finished for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
     fi
     exit 0
@@ -378,6 +416,7 @@ validate_target_disk "$TARGET_DISK"
 
 read -r -p "Profile [${PROFILE}]: " USER_PROFILE
 PROFILE="${USER_PROFILE:-$PROFILE}"
+check_profile
 
 echo ""
 printf '%bWARNING: ALL DATA ON %s WILL BE PERMANENTLY ERASED.%b\n' "$C_WARN" "$TARGET_DISK" "$C_RESET"
@@ -391,37 +430,20 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 if [ -n "$OFFLINE_DIR" ]; then
-    printf '\n%b[1/3]%b Loading and authenticating local SHA256SUMS from %s...\n' "$C_ACCENT" "$C_RESET" "$OFFLINE_DIR"
-    verify_manifest_signature "${OFFLINE_DIR}/SHA256SUMS" "$OFFLINE_DIR"
-    sed 's| \./| |g' "${OFFLINE_DIR}/SHA256SUMS" > "${WORK_DIR}/SHA256SUMS"
+    IMAGE_FILE=$(verify_offline_image) || { echo "Offline image verification failed." >&2; exit 1; }
+    IMAGE_SRC="$OFFLINE_DIR/$IMAGE_FILE"
 else
-    printf '\n%b[1/3]%b Fetching SHA256SUMS...\n' "$C_ACCENT" "$C_RESET"
-    curl -fsSL "${REPO_URL}/SHA256SUMS" | sed 's| \./| |g' > "${WORK_DIR}/SHA256SUMS"
-    if curl -fsSL "${REPO_URL}/SHA256SUMS.sig" -o "${WORK_DIR}/SHA256SUMS.sig" 2>/dev/null; then
-        verify_manifest_signature "${WORK_DIR}/SHA256SUMS" "$WORK_DIR"
-    elif [ "$REQUIRE_SIGNATURE" -eq 1 ]; then
-        printf '%b[ERROR] Release signature SHA256SUMS.sig required but unavailable at %s.%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
-        exit 1
-    fi
-fi
-
-IMAGE_FILE="$(awk -v p="${PROFILE}_" '$2 ~ "^"p && $2 ~ /\.raw\.zst$/ && $2 !~ /usr/ {print $2; exit}' "${WORK_DIR}/SHA256SUMS")"
-if ! validate_safe_filename "$IMAGE_FILE"; then
-    printf '%b[ERROR] Could not locate a valid disk image for %s in SHA256SUMS.%b\n' "$C_ERR" "$PROFILE" "$C_RESET" >&2
-    exit 1
-fi
-
-if [ -n "$OFFLINE_DIR" ]; then
-    printf '%b[2/3]%b Verifying offline USB image %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE"
-    IMAGE_SRC="${OFFLINE_DIR}/${IMAGE_FILE}"
-    (cd "$OFFLINE_DIR" && grep -E "[[:space:]]${IMAGE_FILE}$" SHA256SUMS | sha256sum -c -)
-else
-    printf '%b[2/3]%b Downloading and verifying %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE"
-    IMAGE_SRC="${WORK_DIR}/${IMAGE_FILE}"
+    fetch_release_manifest "$WORK_DIR"
+    record=$(image_record "$WORK_DIR/SHA256SUMS" "$PROFILE") || { echo "No unique whole-disk image for $PROFILE." >&2; exit 1; }
+    IMAGE_FILE=${record#*  }
+    IMAGE_SRC="$WORK_DIR/$IMAGE_FILE"
     curl -fL "${REPO_URL}/${IMAGE_FILE}" -o "$IMAGE_SRC"
-    (cd "$WORK_DIR" && grep -E "[[:space:]]${IMAGE_FILE}$" SHA256SUMS | sha256sum -c -)
+    (cd "$WORK_DIR" && printf '%s\n' "$record" | sha256sum -c -)
 fi
 
+# Recheck the live device tree after the download and immediately before writing.
+unset BEONUX_LSBLK_JSON
+validate_target_disk "$TARGET_DISK"
 printf '%b[3/3]%b Flashing %s to %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE" "$TARGET_DISK"
 zstdcat "$IMAGE_SRC" | run_priv dd of="$TARGET_DISK" bs=4M status=progress oflag=sync
 run_priv sync
