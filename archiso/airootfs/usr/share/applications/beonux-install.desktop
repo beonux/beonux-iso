@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Beonux
+Comment=Install Beonux Desktop Edition (Niri + Beonux Shell) to disk
+Exec=kitty --title "Install Beonux" /usr/local/bin/beonux-install
+Icon=system-software-install
+Terminal=false
+Categories=System;

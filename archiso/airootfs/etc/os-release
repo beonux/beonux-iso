@@ -1,0 +1,7 @@
+NAME="Beonux OS"
+PRETTY_NAME="Beonux OS v0.0.1 (Live)"
+ID=beonux
+ID_LIKE=arch
+HOME_URL="https://beonux.com"
+DOCUMENTATION_URL="https://github.com/beonux/beonux-iso"
+BUG_REPORT_URL="https://github.com/beonux/beonux-iso/issues"
