@@ -12,6 +12,7 @@ OFFLINE_IMAGES_DIR="${BEONUX_OFFLINE_IMAGES_DIR:-}"
 PUBLIC_KEY="${BEONUX_RELEASE_PUBKEY:-}"
 ONLINE_PREVIEW=0
 TIER=beonux-v3
+T2_MIRRORLIST=""
 
 usage() {
     cat <<'EOF'
@@ -20,6 +21,7 @@ Usage: sudo ./scripts/buildiso.sh [-p desktop] [-v] [-w WORK_DIR] [-o OUT_DIR] [
   -v                    Verbose mkarchiso output
   -w WORK_DIR           mkarchiso work directory (default: /tmp/beonux-archiso-work)
   -o OUT_DIR            Output directory for .iso and .sha256 (default: ./out)
+  -m SIGNED_MIRRORLIST  Pacman Server entries for a trusted Apple T2 package mirror
   -n                    Build an online-only development preview
   -t TIER               beonux-v3 (default) or beonux-znver4
   -k RELEASE_PUBLIC_KEY Public key from the trusted release signer
@@ -27,12 +29,13 @@ Usage: sudo ./scripts/buildiso.sh [-p desktop] [-v] [-w WORK_DIR] [-o OUT_DIR] [
 EOF
 }
 
-while getopts "p:vw:o:i:k:t:nh" opt; do
+while getopts "p:vw:o:i:k:t:m:nh" opt; do
     case "$opt" in
         p) PROFILE="$OPTARG" ;;
         v) VERBOSE="-v" ;;
         w) WORK_DIR="$OPTARG" ;;
         o) OUT_DIR="$OPTARG" ;;
+        m) T2_MIRRORLIST="$OPTARG" ;;
         t) TIER="$OPTARG" ;;
         k) PUBLIC_KEY="$OPTARG" ;;
         n) ONLINE_PREVIEW=1 ;;
@@ -68,6 +71,24 @@ STAGE_DIR="$(mktemp -d /tmp/beonux-iso-stage.XXXXXX)"
 trap 'rm -rf "$STAGE_DIR"' EXIT
 
 cp -a "${ROOT_DIR}/archiso/." "${STAGE_DIR}/"
+if [[ -n "$T2_MIRRORLIST" ]]; then
+    awk '
+        NR == FNR {
+            if ($0 ~ /^[[:space:]]*(#.*)?$/) next
+            if ($0 !~ /^Server[[:space:]]*=[[:space:]]*https:\/\/[^[:space:]]+$/) exit 1
+            servers = servers $0 "\n"
+            next
+        }
+        /^\[/ { t2 = ($0 == "[arch-mact2]") }
+        t2 && /^Server[[:space:]]*=/ { printf "%s", servers; replaced=1; next }
+        {print}
+        END {if (!servers || !replaced) exit 1}
+    ' "$T2_MIRRORLIST" "$STAGE_DIR/pacman.conf" > "$STAGE_DIR/pacman.signed" || {
+        echo "Expected HTTPS Server entries for the T2 package mirror." >&2
+        exit 1
+    }
+    mv "$STAGE_DIR/pacman.signed" "$STAGE_DIR/pacman.conf"
+fi
 mkdir -p "${STAGE_DIR}/airootfs/usr/share/beonux/shell" "${STAGE_DIR}/airootfs/usr/local/bin"
 
 bash "${ROOT_DIR}/scripts/stage-desktop.sh" "${ROOT_DIR}/.." "${STAGE_DIR}/airootfs" "$OFFLINE_IMAGES_DIR" "$PUBLIC_KEY" "$TIER"

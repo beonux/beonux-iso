@@ -20,6 +20,10 @@ make iso-preview
 
 Record the four revisions. The staging step checks the shell overlay, both icon themes and the settings. The builder writes an ISO and checksum under `out/`. Check the digest against a trusted source before use. A checksum distributed beside the file detects accidental corruption. It cannot establish who published it.
 
+## Trusted Apple T2 packages
+
+The ISO includes the T2 kernel. Its packages must carry signatures trusted by the builder’s pacman keyring. An unsigned mirror stops the build. For a project-operated signed mirror, pass `-m /path/to/t2-mirrorlist` to `scripts/buildiso.sh`. The file accepts HTTPS `Server =` lines. Verify the package signer independently before enrolling its public key on the builder.
+
 ## Build offline release media
 
 Use an authenticated Core bundle for the selected tier. Obtain the release public key independently from the release signer. On the Arch builder, run:
