@@ -169,8 +169,8 @@ See [the live package list](archiso/packages.x86_64), [session launcher](archiso
 For a built ISO, replace the example path with your own. Use an independently authenticated signing key to check any supplied signature. The resulting image still needs a boot test.
 
 ```sh
-make verify ISO=out/beonux-desktop-0.0.1.iso
-make test-vm ISO=out/beonux-desktop-0.0.1.iso
+./scripts/verify-iso.sh out/beonux-desktop-0.0.1-x86_64-beonux-v3.iso --pubkey /path/to/trusted-release.pub
+make test-vm ISO=out/beonux-desktop-0.0.1-x86_64-beonux-v3.iso
 ```
 
 On a live test machine, inspect the hardware without starting the installer.
@@ -202,7 +202,7 @@ On a disposable Arch builder, stage the [settings](https://github.com/beonux/beo
 
 ## Security
 
-The installer compares the downloaded image with SHA-256 sums from the same release endpoint. A matching checksum detects corruption. Verify the publisher independently. The live profile signs in automatically and must be treated as a public session.
+The installer authenticates the manifest with the trusted release key, then checks the selected disk image against its SHA-256 digest. The offline release USB carries the image for its CPU tier. The live profile signs in automatically and must be treated as a public session.
 
 Use [beonux-iso security policy](SECURITY.md) for vulnerability reports. Keep sensitive findings out of public issues.
 
