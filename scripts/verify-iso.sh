@@ -5,11 +5,12 @@ set -euo pipefail
 MAX_BYTES=$((8 * 1024 * 1024 * 1024))
 ISO_PATH=""
 SIG_PATH=""
+PUBKEY=""
 CHECK_BOOT=1
 
 usage() {
     cat <<'EOF'
-Usage: verify-iso.sh <ISO_PATH> [--sig FILE] [--no-boot-check]
+Usage: verify-iso.sh <ISO_PATH> [--sig FILE] [--pubkey TRUSTED_RELEASE_KEY] [--no-boot-check]
   Verifies SHA-256 checksum (<ISO_PATH>.sha256), size (< 8 GiB USB ceiling),
   optional GPG detached signature, and El Torito UEFI boot catalog (if xorriso is installed).
 EOF
@@ -17,6 +18,7 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --pubkey) PUBKEY="${2:?--pubkey requires a file}"; shift 2 ;;
         --sig) SIG_PATH="${2:?--sig requires a file}"; shift 2 ;;
         --no-boot-check) CHECK_BOOT=0; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -52,16 +54,25 @@ if [ "$SIZE_BYTES" -le 0 ] || [ "$SIZE_BYTES" -gt "$MAX_BYTES" ]; then
     exit 1
 fi
 
-(cd "$ISO_DIR" && sha256sum -c "$(basename "$SHA_FILE")")
+digest=$(awk -v name="$ISO_NAME" 'NF == 2 && ($2 == name || $2 == "*" name) {print $1}' "$SHA_FILE")
+[[ "$digest" =~ ^[[:xdigit:]]{64}$ ]] || { echo "Missing or ambiguous checksum for $ISO_NAME." >&2; exit 1; }
+(cd "$ISO_DIR" && printf '%s  %s\n' "$digest" "$ISO_NAME" | sha256sum -c -)
 echo "[verify-iso] SHA-256 verified (${SIZE_BYTES} bytes)."
 
-if [ -n "$SIG_PATH" ] || [ -f "${ISO_PATH}.sig" ]; then
+if [ -n "$PUBKEY" ] || [ -n "$SIG_PATH" ] || [ -f "${ISO_PATH}.sig" ]; then
     SIG="${SIG_PATH:-${ISO_PATH}.sig}"
     if ! command -v gpg >/dev/null 2>&1; then
         printf '[verify-iso] gpg not installed; cannot verify %s\n' "$SIG" >&2
         exit 1
     fi
-    gpg --verify "$SIG" "$ISO_PATH"
+    if [[ -n "$PUBKEY" ]]; then
+        keyhome=$(mktemp -d)
+        trap 'rm -rf "$keyhome"' EXIT
+        gpg --batch --homedir "$keyhome" --import "$PUBKEY"
+        gpg --batch --homedir "$keyhome" --verify "$SIG" "$ISO_PATH"
+    else
+        gpg --verify "$SIG" "$ISO_PATH"
+    fi
     echo "[verify-iso] GPG signature verified: ${SIG}"
 fi
 

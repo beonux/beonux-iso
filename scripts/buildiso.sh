@@ -92,7 +92,9 @@ mkdir -p "$OUT_DIR" "$WORK_DIR"
 # shellcheck disable=SC2086
 build_out=$(mktemp -d "$OUT_DIR/.beonux-build.XXXXXX")
 trap 'rm -rf "$STAGE_DIR" "$build_out"' EXIT
-mkarchiso ${VERBOSE} -w "$WORK_DIR" -o "$build_out" "$STAGE_DIR"
+build_work=$(mktemp -d "$WORK_DIR/beonux-$TIER.XXXXXX")
+trap 'rm -rf "$STAGE_DIR" "$build_out" "$build_work"' EXIT
+mkarchiso ${VERBOSE} -w "$build_work" -o "$build_out" "$STAGE_DIR"
 shopt -s nullglob
 images=("$build_out"/beonux-desktop-*.iso)
 [[ ${#images[@]} == 1 ]] || { echo "Expected exactly one generated ISO." >&2; exit 1; }

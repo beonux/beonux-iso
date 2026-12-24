@@ -4,12 +4,14 @@ set -euo pipefail
 
 ISO_PATH=""
 TARGET_DEV=""
+PUBKEY=""
+PREVIEW=0
 DRY_RUN=0
 YES=0
 
 usage() {
     cat <<'EOF'
-Usage: flash-usb.sh --iso <path.iso> --device </dev/sdX> [--dry-run] [--yes]
+Usage: flash-usb.sh --iso <path.iso> --device </dev/sdX> [--pubkey TRUSTED_RELEASE_KEY | --unsigned-preview] [--dry-run] [--yes]
   Verifies <path.iso>.sha256 before writing, refuses non-removable disks,
   and flashes cleanly using dd (bs=4M status=progress oflag=sync).
 EOF
@@ -17,6 +19,8 @@ EOF
 
 while [ $# -gt 0 ]; do
     case "$1" in
+        --unsigned-preview) PREVIEW=1; shift ;;
+        --pubkey) PUBKEY="${2:?--pubkey requires a file}"; shift 2 ;;
         --iso) ISO_PATH="${2:?--iso requires a file}"; shift 2 ;;
         --device) TARGET_DEV="${2:?--device requires a block device}"; shift 2 ;;
         --dry-run) DRY_RUN=1; shift ;;
@@ -31,12 +35,13 @@ if [ -z "$ISO_PATH" ] || [ ! -f "$ISO_PATH" ]; then
     exit 1
 fi
 
-if [ -f "${ISO_PATH}.sha256" ]; then
-    (cd "$(dirname "$ISO_PATH")" && sha256sum -c "$(basename "$ISO_PATH").sha256")
-else
-    printf '[flash-usb] Missing checksum file %s.sha256 — refusing to flash unverified ISO.\n' "$ISO_PATH" >&2
+if [[ -z "$PUBKEY" && "$DRY_RUN" == 0 && "$PREVIEW" == 0 ]]; then
+    echo "Supply --pubkey to authenticate release media, or --unsigned-preview for a local development build." >&2
     exit 1
 fi
+args=("$ISO_PATH" --no-boot-check)
+if [[ -n "$PUBKEY" ]]; then args+=(--pubkey "$PUBKEY"); fi
+bash "$(dirname "$0")/verify-iso.sh" "${args[@]}"
 
 if [ -z "$TARGET_DEV" ]; then
     printf '[flash-usb] --device </dev/sdX> is required.\n' >&2
