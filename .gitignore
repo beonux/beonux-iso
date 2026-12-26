@@ -1,0 +1,7 @@
+out/
+*.iso
+*.sha256
+*.sig
+*.swp
+.DS_Store
+proofs/.lake/

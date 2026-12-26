@@ -1,0 +1,455 @@
+#!/usr/bin/env bash
+# beonux-install: Beonux Desktop Edition Online Installer (Dusk & Porcelain TUI)
+# Supports x86-64-v3 (e.g. MacBook Air 2019), x86-64-v4, and znver4 (e.g. Geekom A9).
+# Installs Niri + Beonux Shell with verified SHA256SUMS.
+set -euo pipefail
+
+REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-core/releases/latest/download}"
+OFFLINE_DIR="${BEONUX_OFFLINE_DIR:-}"
+PUBKEY_FILE="${BEONUX_RELEASE_PUBKEY:-}"
+REQUIRE_SIGNATURE="${BEONUX_REQUIRE_SIGNATURE:-1}"
+DRY_RUN=0
+DETECT_ONLY=0
+VERIFY_IMAGE=0
+VALIDATE_DISK=""
+PROFILE=""
+TARGET_DISK=""
+
+# Auto-detect signed offline image directory carried on the live USB when present.
+if [ -z "$OFFLINE_DIR" ] && [ -f /run/archiso/bootmnt/beonux-images/SHA256SUMS ]; then
+    OFFLINE_DIR="/run/archiso/bootmnt/beonux-images"
+elif [ -z "$OFFLINE_DIR" ] && [ -f /usr/share/beonux/offline-images/SHA256SUMS ]; then
+    OFFLINE_DIR="/usr/share/beonux/offline-images"
+fi
+if [ -z "$PUBKEY_FILE" ] && [ -f /usr/share/beonux/keys/beonux-release.pub ]; then
+    PUBKEY_FILE="/usr/share/beonux/keys/beonux-release.pub"
+fi
+
+# Beonux Dusk & Porcelain ANSI truecolor palette
+C_ACCENT='\033[38;2;156;162;255m'
+C_TEXT='\033[38;2;243;244;248m'
+C_MUTED='\033[38;2;140;145;170m'
+C_OK='\033[38;2;168;224;180m'
+C_WARN='\033[38;2;229;169;124m'
+C_ERR='\033[38;2;242;139;130m'
+C_BOLD='\033[1m'
+C_RESET='\033[0m'
+
+usage() {
+    cat <<'EOF'
+Usage: beonux-install [OPTIONS]
+  --detect               Print detected CPU/hardware profile and exit (fails below x86-64-v3)
+  --verify-image         Authenticate and verify the selected offline image, then print its filename
+  --validate-disk DEV    Verify target block device is an eligible unused whole disk and exit
+  --offline-dir DIR      Install offline from local USB/directory containing SHA256SUMS + image
+  --pubkey FILE          Release signing public key (PEM/minisign) used to authenticate SHA256SUMS
+  --require-signature    Enforce cryptographic signature verification on SHA256SUMS (default)
+  --allow-unsigned       Dev-only opt-out: allow SHA-256 verification without a release signature
+  --dry-run              Run preflight and manifest checks without writing to any disk
+  --profile PROFILE      Override target profile (beonux-znver4 | beonux-v4 | beonux-v3)
+  --disk DEVICE          Pre-select target block device (e.g. /dev/nvme0n1)
+  --release-url URL      Override release base URL (default: github.com/beonux/beonux-core)
+  -h, --help             Show this help message
+EOF
+}
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --detect) DETECT_ONLY=1; shift ;;
+        --verify-image) VERIFY_IMAGE=1; shift ;;
+        --validate-disk) VALIDATE_DISK="${2:?--validate-disk requires a device path}"; shift 2 ;;
+        --offline-dir) OFFLINE_DIR="${2:?--offline-dir requires a directory path}"; shift 2 ;;
+        --pubkey) PUBKEY_FILE="${2:?--pubkey requires a file path}"; shift 2 ;;
+        --require-signature) REQUIRE_SIGNATURE=1; shift ;;
+        --allow-unsigned) REQUIRE_SIGNATURE=0; shift ;;
+        --dry-run) DRY_RUN=1; shift ;;
+        --profile) PROFILE="${2:?--profile requires a value}"; shift 2 ;;
+        --disk) TARGET_DISK="${2:?--disk requires a device path}"; shift 2 ;;
+        --release-url) REPO_URL="${2:?--release-url requires a URL}"; shift 2 ;;
+        -h|--help) usage; exit 0 ;;
+        *) printf 'Unknown option: %s\n' "$1" >&2; usage >&2; exit 1 ;;
+    esac
+done
+
+run_priv() {
+    if [ "$(id -u)" -eq 0 ]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+detect_apple_t2() {
+    local vendor=""
+    if [ -r /sys/class/dmi/id/sys_vendor ]; then
+        vendor="$(cat /sys/class/dmi/id/sys_vendor 2>/dev/null || true)"
+    fi
+    if printf '%s' "$vendor" | grep -qi 'Apple'; then
+        return 0
+    fi
+    return 1
+}
+
+detect_profile() {
+    local cpuinfo="${BEONUX_CPUINFO_FILE:-/proc/cpuinfo}"
+    if [ ! -r "$cpuinfo" ]; then
+        printf '%b[ERROR] Cannot read CPU feature flags from %s.%b\n' "$C_ERR" "$cpuinfo" "$C_RESET" >&2
+        return 1
+    fi
+
+    local flags
+    flags="$(awk -F: '/^flags[[:space:]]*:/ { print tolower($2); exit }' "$cpuinfo")"
+    if [ -z "$flags" ]; then
+        printf '%b[ERROR] No CPU flags found in %s.%b\n' "$C_ERR" "$cpuinfo" "$C_RESET" >&2
+        return 1
+    fi
+
+    has_flag() {
+        printf ' %s ' "$flags" | grep -q " $1 "
+    }
+
+    local missing_v3=()
+    for req in avx avx2 bmi1 bmi2 f16c fma movbe xsave; do
+        if ! has_flag "$req"; then
+            missing_v3+=("$req")
+        fi
+    done
+    if ! has_flag "abm" && ! has_flag "lzcnt"; then
+        missing_v3+=("lzcnt/abm")
+    fi
+    if [ "${#missing_v3[@]}" -gt 0 ]; then
+        printf '%b[ERROR] Unsupported CPU: Beonux requires x86-64-v3 minimum (missing: %s).%b\n' \
+            "$C_ERR" "${missing_v3[*]}" "$C_RESET" >&2
+        return 1
+    fi
+
+    local is_v4=1
+    for req in avx512f avx512bw avx512cd avx512dq avx512vl; do
+        if ! has_flag "$req"; then
+            is_v4=0
+            break
+        fi
+    done
+
+    if [ "$is_v4" -eq 1 ]; then
+        if grep -qi 'AuthenticAMD' "$cpuinfo" 2>/dev/null; then
+            echo "beonux-znver4"
+        else
+            echo "beonux-v4"
+        fi
+    else
+        echo "beonux-v3"
+    fi
+}
+
+validate_target_disk() {
+    local dev="$1"
+    local min_bytes=$((30 * 1024 * 1024 * 1024))
+    local lsblk_json=""
+
+    if [ -n "${BEONUX_LSBLK_JSON:-}" ] && [ -r "${BEONUX_LSBLK_JSON}" ]; then
+        lsblk_json="$(cat "${BEONUX_LSBLK_JSON}")"
+    else
+        if [ ! -b "$dev" ]; then
+            printf '%b[ERROR] %s is not a valid block device.%b\n' "$C_ERR" "$dev" "$C_RESET" >&2
+            return 1
+        fi
+        lsblk_json="$(lsblk -J -b -o NAME,PATH,TYPE,SIZE,MOUNTPOINTS,TRAN 2>/dev/null || true)"
+    fi
+
+    if [ -z "$lsblk_json" ]; then
+        printf '%b[ERROR] Could not inspect block devices via lsblk.%b\n' "$C_ERR" "$C_RESET" >&2
+        return 1
+    fi
+
+    python3 - "$dev" "$min_bytes" "$lsblk_json" <<'PY'
+import json, sys
+
+target, min_bytes, raw = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+data = json.loads(raw)
+devices = data.get("blockdevices", [])
+
+def collect_mounts(node):
+    mounts = []
+    for key in ("mountpoints", "mountpoint"):
+        val = node.get(key)
+        if isinstance(val, list):
+            mounts.extend([m for m in val if m])
+        elif isinstance(val, str) and val:
+            mounts.append(val)
+    for child in node.get("children", []) or []:
+        mounts.extend(collect_mounts(child))
+    return mounts
+
+def find_node(nodes, path):
+    for n in nodes:
+        if n.get("path") == path:
+            return n
+        found = find_node(n.get("children", []) or [], path)
+        if found is not None:
+            return found
+    return None
+
+node = find_node(devices, target)
+if node is None:
+    print(f"[ERROR] Target device {target} not found in block device table.", file=sys.stderr)
+    sys.exit(1)
+
+if node.get("type") != "disk":
+    print(f"[ERROR] {target} has type '{node.get('type')}'; must be an unused whole disk (type=disk).", file=sys.stderr)
+    sys.exit(1)
+
+mounts = collect_mounts(node)
+if mounts:
+    print(f"[ERROR] {target} has active mountpoints ({', '.join(mounts)}); refusing to overwrite live or mounted disk.", file=sys.stderr)
+    sys.exit(1)
+
+size = int(node.get("size") or 0)
+if size < min_bytes:
+    gb = size / (1024 ** 3)
+    print(f"[ERROR] {target} is {gb:.1f} GB; minimum 30.0 GB required.", file=sys.stderr)
+    sys.exit(1)
+
+print(f"[OK] Eligible target disk: {target} (whole disk, unmounted, {size // (1024 ** 3)} GB)")
+PY
+}
+
+verify_manifest_signature() {
+    local sums_file="$1"
+    local source_dir="$2"
+    local pubkey="$PUBKEY_FILE"
+    local sig_file=""
+
+    for cand in "${source_dir}/SHA256SUMS.sig" "${source_dir}/SHA256SUMS.minisig" "${source_dir}/SHA256SUMS.asc"; do
+        if [ -f "$cand" ]; then
+            sig_file="$cand"
+            break
+        fi
+    done
+
+    if [ -z "$sig_file" ] || [ -z "$pubkey" ]; then
+        if [ "$REQUIRE_SIGNATURE" -eq 1 ]; then
+            printf '%b[ERROR] Release signature verification required, but signature or public key is missing.%b\n' "$C_ERR" "$C_RESET" >&2
+            return 1
+        fi
+        printf '%b[WARN] Proceeding with SHA-256 verification only (no release signature/key pair supplied).%b\n' "$C_WARN" "$C_RESET"
+        return 0
+    fi
+
+    if [[ "$sig_file" == *.minisig ]]; then
+        if ! command -v minisign >/dev/null 2>&1; then
+            printf '%b[ERROR] minisign is required to verify %s.%b\n' "$C_ERR" "$sig_file" "$C_RESET" >&2
+            return 1
+        fi
+        minisign -Vm "$sums_file" -x "$sig_file" -p "$pubkey" >/dev/null
+    elif [[ "$sig_file" == *.asc ]]; then
+        if ! command -v gpg >/dev/null 2>&1; then
+            printf '%b[ERROR] gpg is required to verify %s.%b\n' "$C_ERR" "$sig_file" "$C_RESET" >&2
+            return 1
+        fi
+        (
+            keyhome=$(mktemp -d)
+            trap 'rm -rf "$keyhome"' EXIT
+            gpg --batch --homedir "$keyhome" --import "$pubkey" >/dev/null 2>&1 &&
+                gpg --batch --homedir "$keyhome" --verify "$sig_file" "$sums_file"
+        ) || return 1
+    else
+        if ! command -v openssl >/dev/null 2>&1; then
+            printf '%b[ERROR] openssl is required to verify %s.%b\n' "$C_ERR" "$sig_file" "$C_RESET" >&2
+            return 1
+        fi
+        if ! openssl pkeyutl -verify -pubin -inkey "$pubkey" -rawin -in "$sums_file" -sigfile "$sig_file" >/dev/null 2>&1; then
+            if ! openssl dgst -sha256 -verify "$pubkey" -signature "$sig_file" "$sums_file" >/dev/null 2>&1; then
+                printf '%b[ERROR] Release signature verification FAILED for %s.%b\n' "$C_ERR" "$sums_file" "$C_RESET" >&2
+                return 1
+            fi
+        fi
+    fi
+
+    printf '%b[OK]%b Cryptographic signature verified (%s with %s)\n' "$C_OK" "$C_RESET" "$(basename "$sig_file")" "$(basename "$pubkey")"
+    return 0
+}
+
+# Select exactly one whole-disk payload. Partition and verity payloads share the same manifest.
+image_record() {
+    local sums=$1 profile=$2
+    case "$profile" in beonux-v3|beonux-v4|beonux-znver4) ;; *) return 1 ;; esac
+    awk -v profile="$profile" '
+        { name=$2; sub(/^\*/, "", name); sub(/^\.\//, "", name) }
+        name ~ ("^" profile "_[0-9]+(\\.[0-9]+)*(-dev\\.[0-9]+)?\\.raw\\.zst$") {
+            if (length($1) != 64 || $1 ~ /[^0-9a-fA-F]/) exit 2
+            count++; record=$1 "  " name
+        }
+        END { if (count != 1) exit 1; print record }
+    ' "$sums"
+}
+
+verify_offline_image() {
+    verify_manifest_signature "$OFFLINE_DIR/SHA256SUMS" "$OFFLINE_DIR" >&2 || return 1
+    local record
+    record=$(image_record "$OFFLINE_DIR/SHA256SUMS" "$PROFILE") || return 1
+    (cd "$OFFLINE_DIR" && printf '%s\n' "$record" | sha256sum -c - >&2) || return 1
+    printf '%s\n' "${record#*  }"
+}
+
+fetch_release_manifest() {
+    local dest=$1 suffix
+    curl -fsSL "${REPO_URL}/SHA256SUMS" -o "$dest/SHA256SUMS" || return 1
+    for suffix in sig asc minisig; do
+        if curl -fsSL "${REPO_URL}/SHA256SUMS.$suffix" -o "$dest/signature.tmp" 2>/dev/null; then
+            mv "$dest/signature.tmp" "$dest/SHA256SUMS.$suffix"
+            break
+        fi
+    done
+    verify_manifest_signature "$dest/SHA256SUMS" "$dest"
+}
+
+if [ "$VERIFY_IMAGE" -eq 1 ]; then
+    [ -n "$OFFLINE_DIR" ] && [ -n "$PROFILE" ] || { echo "Supply --offline-dir and --profile." >&2; exit 1; }
+    verify_offline_image
+    exit
+fi
+
+if [ -n "$VALIDATE_DISK" ]; then
+    validate_target_disk "$VALIDATE_DISK"
+    exit 0
+fi
+
+if [ "$DETECT_ONLY" -eq 1 ]; then
+    RECOMMENDED="$(detect_profile)"
+    if detect_apple_t2; then
+        echo "${RECOMMENDED} (Apple Intel hardware detected)"
+    else
+        echo "${RECOMMENDED}"
+    fi
+    exit 0
+fi
+
+preflight() {
+    local mem_kb mem_gb meminfo=/proc/meminfo
+    if [ "$DRY_RUN" -eq 1 ]; then
+        meminfo="${BEONUX_MEMINFO_FILE:-/proc/meminfo}"
+    fi
+    mem_kb="$(awk '/MemTotal:/ {print $2}' "$meminfo")"
+    mem_gb=$((mem_kb / 1024 / 1024))
+    if [ "$mem_kb" -lt 2600000 ]; then
+        printf '%b[ERROR] Minimum 3 GB RAM required (detected ~%s GB).%b\n' "$C_ERR" "$mem_gb" "$C_RESET" >&2
+        exit 1
+    elif [ "$mem_gb" -lt 8 ]; then
+        printf '%b[WARN] %s GB RAM detected (8 GB recommended).%b\n' "$C_WARN" "$mem_gb" "$C_RESET"
+    else
+        printf '%b[OK]%b Memory: %s GB RAM\n' "$C_OK" "$C_RESET" "$mem_gb"
+    fi
+
+    if [ ! -d /sys/firmware/efi ]; then
+        if [[ "$DRY_RUN" == 0 ]]; then echo 'Installation requires UEFI. Reboot the USB in UEFI mode.' >&2; exit 1; fi
+        printf '%b[WARN] Legacy BIOS boot detected; Beonux target images require UEFI.%b\n' "$C_WARN" "$C_RESET"
+    else
+        printf '%b[OK]%b Firmware: UEFI\n' "$C_OK" "$C_RESET"
+    fi
+
+    if detect_apple_t2; then
+        printf '%b[OK]%b Hardware: Apple hardware detected. Check the CPU and T2 peripherals separately.\n' "$C_OK" "$C_RESET"
+    fi
+
+    if [ -n "$OFFLINE_DIR" ]; then
+        if [ ! -f "${OFFLINE_DIR}/SHA256SUMS" ]; then
+            printf '%b[ERROR] Offline media directory %s is missing SHA256SUMS.%b\n' "$C_ERR" "$OFFLINE_DIR" "$C_RESET" >&2
+            exit 1
+        fi
+        printf '%b[OK]%b Install Source: Offline USB media (%s)\n' "$C_OK" "$C_RESET" "$OFFLINE_DIR"
+        return 0
+    fi
+
+    if ! curl -fsSIL --max-time 8 "${REPO_URL}/SHA256SUMS" >/dev/null 2>&1; then
+        printf '%b[ERROR] Stable internet required to fetch Beonux Desktop Edition from %s (or pass --offline-dir).%b\n' "$C_ERR" "$REPO_URL" "$C_RESET" >&2
+        printf '%bConnect via Wi-Fi (iwctl / nmcli) or Ethernet, then re-run beonux-install.%b\n' "$C_MUTED" "$C_RESET" >&2
+        exit 1
+    fi
+    printf '%b[OK]%b Network: Online (%s)\n' "$C_OK" "$C_RESET" "$REPO_URL"
+}
+
+printf '\n%b%b  Beonux Desktop Edition — Verified Installer%b\n' "$C_ACCENT" "$C_BOLD" "$C_RESET"
+printf '%b  Niri Wayland Compositor · Beonux Shell · Hermetic /usr%b\n\n' "$C_MUTED" "$C_RESET"
+
+preflight
+
+RECOMMENDED="$(detect_profile)"
+if [[ -z "$PROFILE" && -n "$OFFLINE_DIR" && -s "$OFFLINE_DIR/profile" ]]; then
+    read -r PROFILE < "$OFFLINE_DIR/profile"
+fi
+if [[ -z "$PROFILE" ]]; then
+    PROFILE=$RECOMMENDED
+    [[ "$PROFILE" != beonux-v4 ]] || PROFILE=beonux-v3
+fi
+check_profile() {
+    case "$PROFILE:$RECOMMENDED" in
+        beonux-v3:*|beonux-v4:beonux-v4|beonux-v4:beonux-znver4|beonux-znver4:beonux-znver4) ;;
+        *) echo "CPU does not support selected image: $PROFILE" >&2; return 1 ;;
+    esac
+}
+check_profile
+printf '%b[OK]%b Target CPU profile: %b%s%b\n\n' "$C_OK" "$C_RESET" "$C_TEXT" "$PROFILE" "$C_RESET"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    if [ -n "$OFFLINE_DIR" ]; then
+        OFFLINE_IMAGE=$(verify_offline_image) || { echo "Offline image verification failed." >&2; exit 1; }
+        printf '%b[dry-run]%b Offline USB image %s verified for profile %s. No disks modified.\n' "$C_OK" "$C_RESET" "$OFFLINE_IMAGE" "$PROFILE"
+    else
+        WORK_DIR="$(mktemp -d)"
+        trap 'rm -rf "$WORK_DIR"' EXIT
+        fetch_release_manifest "$WORK_DIR"
+        image_record "$WORK_DIR/SHA256SUMS" "$PROFILE" >/dev/null
+        printf '%b[dry-run]%b Preflight finished for profile %s (source: %s). No disks modified.\n' "$C_OK" "$C_RESET" "$PROFILE" "$REPO_URL"
+    fi
+    exit 0
+fi
+
+printf '%bAvailable disks (minimum 30 GB; 50 GB+ SSD/NVMe recommended):%b\n' "$C_TEXT" "$C_RESET"
+lsblk -d -o NAME,SIZE,MODEL,TRAN | grep -v '^loop' || true
+echo ""
+
+if [ -z "$TARGET_DISK" ]; then
+    read -r -p "Target disk device (e.g. /dev/nvme0n1 or /dev/sda): " TARGET_DISK
+fi
+validate_target_disk "$TARGET_DISK"
+
+read -r -p "Profile [${PROFILE}]: " USER_PROFILE
+PROFILE="${USER_PROFILE:-$PROFILE}"
+check_profile
+
+echo ""
+printf '%bWARNING: ALL DATA ON %s WILL BE PERMANENTLY ERASED.%b\n' "$C_WARN" "$TARGET_DISK" "$C_RESET"
+read -r -p "Type YES to install ${PROFILE} onto ${TARGET_DISK}: " CONFIRM
+if [ "$CONFIRM" != "YES" ]; then
+    echo "Aborted."
+    exit 1
+fi
+
+WORK_DIR="$(mktemp -d)"
+trap 'rm -rf "$WORK_DIR"' EXIT
+
+if [ -n "$OFFLINE_DIR" ]; then
+    IMAGE_FILE=$(verify_offline_image) || { echo "Offline image verification failed." >&2; exit 1; }
+    IMAGE_SRC="$OFFLINE_DIR/$IMAGE_FILE"
+else
+    fetch_release_manifest "$WORK_DIR"
+    record=$(image_record "$WORK_DIR/SHA256SUMS" "$PROFILE") || { echo "No unique whole-disk image for $PROFILE." >&2; exit 1; }
+    IMAGE_FILE=${record#*  }
+    IMAGE_SRC="$WORK_DIR/$IMAGE_FILE"
+    curl -fL "${REPO_URL}/${IMAGE_FILE}" -o "$IMAGE_SRC"
+    (cd "$WORK_DIR" && printf '%s\n' "$record" | sha256sum -c -)
+fi
+
+# Recheck the live device tree after the download and immediately before writing.
+unset BEONUX_LSBLK_JSON
+validate_target_disk "$TARGET_DISK"
+printf '%b[3/3]%b Flashing %s to %s...\n' "$C_ACCENT" "$C_RESET" "$IMAGE_FILE" "$TARGET_DISK"
+zstdcat "$IMAGE_SRC" | run_priv dd of="$TARGET_DISK" bs=4M status=progress oflag=sync
+run_priv sync
+run_priv partprobe "$TARGET_DISK" 2>/dev/null || true
+
+echo ""
+printf '%b%b=== Beonux Installed Successfully ===%b\n' "$C_OK" "$C_BOLD" "$C_RESET"
+echo "Remove the USB drive and reboot."
+echo "Check the disk layout and encryption status before storing personal files."

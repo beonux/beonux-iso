@@ -1,0 +1,5 @@
+enable NetworkManager.service
+enable iwd.service
+enable bluetooth.service
+enable seatd.service
+enable t2fanrd.service
