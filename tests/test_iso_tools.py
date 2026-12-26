@@ -1,6 +1,7 @@
 """Module `tests/test_iso_tools.py` for beonux."""
 import hashlib
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -298,12 +299,20 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("qemu-system-x86_64", res.stdout)
         self.assertIn("-cdrom", res.stdout)
 
+    def test_live_system_carries_the_code_name(self):
+        """The live system reports the same release name as the image."""
+        release = Path(STAGE_SCRIPT).parents[1] / "archiso/airootfs/etc/os-release"
+        lines = release.read_text(encoding="utf-8").splitlines()
+        self.assertIn('VERSION="0.0.1 (Prodigy)"', lines)
+        self.assertIn("VERSION_CODENAME=prodigy", lines)
+
     def test_live_system_has_no_other_text_font(self):
         """The live system installs no text font besides the Beonux fonts."""
         archiso = Path(STAGE_SCRIPT).parents[1] / "archiso"
         packages = (archiso / "packages.x86_64").read_text(encoding="utf-8").split()
         self.assertEqual([p for p in packages if p.startswith(("noto-", "ttf-", "otf-", "inter-"))], [])
-        self.assertIn("NoExtract   = usr/share/fonts/Adwaita/*", (archiso / "pacman.conf").read_text(encoding="utf-8"))
+        left_out = re.findall(r"(?m)^NoExtract +=(.*)$", (archiso / "pacman.conf").read_text(encoding="utf-8"))
+        self.assertEqual({path.strip() for path in left_out}, {"usr/share/fonts/Adwaita/*", "usr/lib/kitty/fonts/SymbolsNerdFontMono-Regular.ttf"})
 
     def test_stage_desktop_stages_full_live_airootfs(self):
         """Function `test_stage_desktop_stages_full_live_airootfs`."""
@@ -320,6 +329,7 @@ class TestBeonuxISOTools(unittest.TestCase):
             "beonux-settings/usr/share/beonux/niri/config.kdl": "overview { backdrop-color \"#0d0d18\" }\n",
             "beonux-settings/usr/share/beonux/dms/settings.json": "{}\n",
             "beonux-settings/usr/share/beonux/kitty/kitty.conf": "font_size 11\n",
+            "beonux-settings/usr/share/beonux/yazi/theme.toml": "[icon]\n",
             "beonux-settings/etc/fonts/conf.d/60-beonux.conf": "<fontconfig/>",
             "beonux-fonts/fonts/beonux-sans/beonux-sans-caption.ttf": "beonux-sans fixture",
             "beonux-fonts/fonts/beonux-sans/OFL.txt": "beonux-sans fixture",

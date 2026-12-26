@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 src="$tmp/repos"
 out="$tmp/live"
 settings=beonux-settings/usr
-for file in "$settings"/share/beonux/{niri/config.kdl,dms/settings.json,kitty/kitty.conf} \
+for file in "$settings"/share/beonux/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
             "$settings"/{bin/beonux-assist,bin/beonux-search,lib/systemd/user/beonux-ai.service} \
             beonux-fonts/fonts/{beonux-sans,beonux-sans-mono,beonux-sans-languages}/{sample.ttf,OFL.txt} \
             beonux-settings/etc/fonts/conf.d/60-beonux.conf \

@@ -9,9 +9,10 @@ export QT_ICON_THEME=beonux-dark
 export XDG_ICON_THEME=beonux-dark
 export QS_ICON_THEME=beonux-dark
 
-mkdir -p "${HOME}/.config/niri" "${HOME}/.config/dms" "${HOME}/.config/kitty"
+mkdir -p "${HOME}/.config/niri" "${HOME}/.config/dms" "${HOME}/.config/kitty" "${HOME}/.config/yazi"
 [ -f "${HOME}/.config/niri/config.kdl" ] || cp -f /usr/share/beonux/niri/config.kdl "${HOME}/.config/niri/config.kdl"
 [ -f "${HOME}/.config/dms/settings.json" ] || cp -f /usr/share/beonux/dms/settings.json "${HOME}/.config/dms/settings.json"
+[ -f "${HOME}/.config/yazi/theme.toml" ] || cp -f /usr/share/beonux/yazi/theme.toml "${HOME}/.config/yazi/theme.toml"
 [ -f "${HOME}/.config/kitty/kitty.conf" ] || cp -f /usr/share/beonux/kitty/kitty.conf "${HOME}/.config/kitty/kitty.conf"
 
 if ! grep -q "beonux-install" "${HOME}/.config/niri/config.kdl"; then

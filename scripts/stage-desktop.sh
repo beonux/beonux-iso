@@ -21,7 +21,7 @@ else
 fi
 
 for file in beonux-settings/usr/{bin/beonux-assist,bin/beonux-search,lib/systemd/user/beonux-ai.service} \
-            "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf} \
+            "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
             "$shell"/{DMSShell.qml,Common/Beonux.js,DCommon/Widgets/Symbols.js} \
             beonux-fonts/fonts/{SHA256SUMS,beonux-sans/OFL.txt,beonux-sans-mono/OFL.txt,beonux-sans-languages/OFL.txt} \
             "$icons"/{beonux,beonux-dark}/index.theme; do
