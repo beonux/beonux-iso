@@ -7,4 +7,4 @@
 
 ## Typography
 
-Both CPU images inherit the font from the core image. Verify the installed family when reviewing a live desktop. [Beonux typography standard](https://github.com/beonux/beonux-src/blob/feat/v0.0.1/docs/TYPOGRAPHY.md).
+Both CPU images inherit the font from the core image. Verify the installed family when reviewing a live desktop. [Beonux typography standard](https://github.com/beonux/beonux-core/blob/feat/v0.0.1/docs/TYPOGRAPHY.md).

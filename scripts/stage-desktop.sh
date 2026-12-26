@@ -10,13 +10,13 @@ dest="$airootfs/usr/share"
 settings=beonux-settings/usr/share/beonux
 icons=beonux-icons/themes
 
-# Prefer prebuilt beonux-shell/build/shell, fall back to synced shell in beonux-src
+# Prefer prebuilt beonux-shell/build/shell, fall back to synced shell in beonux-core
 if [[ -s "$source_root/beonux-shell/build/shell/DMSShell.qml" ]]; then
     shell=beonux-shell/build/shell
-elif [[ -s "$source_root/beonux-src/mkosi.extra/usr/share/beonux/shell/DMSShell.qml" ]]; then
-    shell=beonux-src/mkosi.extra/usr/share/beonux/shell
+elif [[ -s "$source_root/beonux-core/mkosi.extra/usr/share/beonux/shell/DMSShell.qml" ]]; then
+    shell=beonux-core/mkosi.extra/usr/share/beonux/shell
 else
-    printf 'Missing built beonux-shell (expected beonux-shell/build/shell or beonux-src synced shell).\n' >&2
+    printf 'Missing built beonux-shell (expected beonux-shell/build/shell or beonux-core synced shell).\n' >&2
     exit 1
 fi
 

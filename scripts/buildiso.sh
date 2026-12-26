@@ -104,8 +104,8 @@ if [ -x "${ROOT_DIR}/../beonux-upgrade/bin/beonux-update" ]; then
     install -Dm0755 "${ROOT_DIR}/../beonux-upgrade/bin/beonux-update" \
         "${STAGE_DIR}/airootfs/usr/local/bin/beonux-update"
 fi
-if [ -x "${ROOT_DIR}/../beonux-src/cli/beonux-ctl/target/release/beonux-ctl" ]; then
-    install -Dm0755 "${ROOT_DIR}/../beonux-src/cli/beonux-ctl/target/release/beonux-ctl" \
+if [ -x "${ROOT_DIR}/../beonux-core/cli/beonux-ctl/target/release/beonux-ctl" ]; then
+    install -Dm0755 "${ROOT_DIR}/../beonux-core/cli/beonux-ctl/target/release/beonux-ctl" \
         "${STAGE_DIR}/airootfs/usr/local/bin/beonux-ctl"
 fi
 

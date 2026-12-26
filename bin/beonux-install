@@ -4,7 +4,7 @@
 # Installs Niri + Beonux Shell with verified SHA256SUMS.
 set -euo pipefail
 
-REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-src/releases/latest/download}"
+REPO_URL="${BEONUX_RELEASE_URL:-https://github.com/beonux/beonux-core/releases/latest/download}"
 OFFLINE_DIR="${BEONUX_OFFLINE_DIR:-}"
 PUBKEY_FILE="${BEONUX_RELEASE_PUBKEY:-}"
 REQUIRE_SIGNATURE="${BEONUX_REQUIRE_SIGNATURE:-1}"
@@ -48,7 +48,7 @@ Usage: beonux-install [OPTIONS]
   --dry-run              Run preflight and manifest checks without writing to any disk
   --profile PROFILE      Override target profile (beonux-znver4 | beonux-v4 | beonux-v3)
   --disk DEVICE          Pre-select target block device (e.g. /dev/nvme0n1)
-  --release-url URL      Override release base URL (default: github.com/beonux/beonux-src)
+  --release-url URL      Override release base URL (default: github.com/beonux/beonux-core)
   -h, --help             Show this help message
 EOF
 }
