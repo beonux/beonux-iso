@@ -4,10 +4,10 @@ The v0.0.1 branch contains a build recipe. Start in a disposable UEFI virtual ma
 
 ## Build the live image
 
-Use a disposable x86-64 Arch Linux builder with archiso, mkinitcpio-archiso, squashfs-tools, xorriso, GRUB, Git, Make and Python 3. Review the four checkouts before running a privileged build. From an empty directory, run
+Use a disposable x86-64 Arch Linux builder with archiso, mkinitcpio-archiso, squashfs-tools, xorriso, GRUB, Git, Make and Python 3. Review the five checkouts before running a privileged build. From an empty directory, run
 
 ```sh
-for repo in beonux-iso beonux-settings beonux-shell; do
+for repo in beonux-iso beonux-settings beonux-shell beonux-fonts; do
     git clone --branch feat/v0.0.1 --recurse-submodules "https://github.com/beonux/$repo.git"
 done
 git clone https://github.com/beonux/beonux-icons.git
@@ -18,7 +18,7 @@ bash scripts/stage-desktop.sh .. "$(mktemp -d)"
 make iso-preview
 ```
 
-Record the four revisions. The staging step checks the shell overlay, both icon themes and the settings. The builder writes an ISO and checksum under `out/`. Check the digest against a trusted source before use. A checksum distributed beside the file detects accidental corruption. It cannot establish who published it.
+Record the five revisions. The staging step checks the shell overlay, both icon themes, the settings and every font. The builder writes an ISO and checksum under `out/`. Check the digest against a trusted source before use. A checksum distributed beside the file detects accidental corruption. It cannot establish who published it.
 
 ## Trusted Apple T2 packages
 

@@ -298,6 +298,13 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("qemu-system-x86_64", res.stdout)
         self.assertIn("-cdrom", res.stdout)
 
+    def test_live_system_has_no_other_text_font(self):
+        """The live system installs no text font besides the Beonux fonts."""
+        archiso = Path(STAGE_SCRIPT).parents[1] / "archiso"
+        packages = (archiso / "packages.x86_64").read_text(encoding="utf-8").split()
+        self.assertEqual([p for p in packages if p.startswith(("noto-", "ttf-", "otf-", "inter-"))], [])
+        self.assertIn("NoExtract   = usr/share/fonts/Adwaita/*", (archiso / "pacman.conf").read_text(encoding="utf-8"))
+
     def test_stage_desktop_stages_full_live_airootfs(self):
         """Function `test_stage_desktop_stages_full_live_airootfs`."""
         src = self.dir / "src"
@@ -313,6 +320,13 @@ class TestBeonuxISOTools(unittest.TestCase):
             "beonux-settings/usr/share/beonux/niri/config.kdl": "overview { backdrop-color \"#0d0d18\" }\n",
             "beonux-settings/usr/share/beonux/dms/settings.json": "{}\n",
             "beonux-settings/usr/share/beonux/kitty/kitty.conf": "font_size 11\n",
+            "beonux-settings/etc/fonts/conf.d/60-beonux.conf": "<fontconfig/>",
+            "beonux-fonts/fonts/beonux-sans/beonux-sans-caption.ttf": "beonux-sans fixture",
+            "beonux-fonts/fonts/beonux-sans/OFL.txt": "beonux-sans fixture",
+            "beonux-fonts/fonts/beonux-sans-mono/BeonuxSansMono-Regular.ttf": "beonux-sans-mono fixture",
+            "beonux-fonts/fonts/beonux-sans-mono/OFL.txt": "beonux-sans-mono fixture",
+            "beonux-fonts/fonts/beonux-sans-languages/BeonuxSansArabic.ttf": "beonux-sans-languages fixture",
+            "beonux-fonts/fonts/beonux-sans-languages/OFL.txt": "beonux-sans-languages fixture",
             "beonux-shell/build/shell/Common/Beonux.js": "// palette",
             "beonux-shell/build/shell/DCommon/Widgets/Symbols.js": "// icons",
             "beonux-shell/build/shell/DMSShell.qml": "import QtQuick\n",
@@ -324,6 +338,10 @@ class TestBeonuxISOTools(unittest.TestCase):
             p = src / rel
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
+        fonts = src / "beonux-fonts/fonts"
+        (fonts / "SHA256SUMS").write_text("".join(
+            f"{hashlib.sha256(font.read_bytes()).hexdigest()}  {font.relative_to(fonts)}\n"
+            for font in sorted(fonts.rglob("*.*"))))
 
         offline_bundle = self.dir / "offline_bundle"
         offline_bundle.mkdir()
@@ -353,6 +371,11 @@ class TestBeonuxISOTools(unittest.TestCase):
             "usr/local/bin/beonux-hwcheck",
             "usr/share/applications/beonux-hwcheck.desktop",
             "usr/share/applications/beonux-install.desktop",
+            "usr/share/fonts/beonux-sans/beonux-sans-caption.ttf",
+            "usr/share/licenses/beonux-sans/OFL.txt",
+            "usr/share/fonts/beonux-sans-mono/BeonuxSansMono-Regular.ttf",
+            "usr/share/fonts/beonux-sans-languages/BeonuxSansArabic.ttf",
+            "etc/fonts/conf.d/60-beonux.conf",
             "usr/share/beonux/offline-images/SHA256SUMS",
             "usr/share/beonux/offline-images/beonux-v3_0.0.1.raw.zst",
             "usr/share/beonux/keys/beonux-release.pub",

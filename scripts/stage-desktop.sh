@@ -23,12 +23,16 @@ fi
 for file in beonux-settings/usr/{bin/beonux-assist,bin/beonux-search,lib/systemd/user/beonux-ai.service} \
             "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf} \
             "$shell"/{DMSShell.qml,Common/Beonux.js,DCommon/Widgets/Symbols.js} \
+            beonux-fonts/fonts/{SHA256SUMS,beonux-sans/OFL.txt,beonux-sans-mono/OFL.txt,beonux-sans-languages/OFL.txt} \
             "$icons"/{beonux,beonux-dark}/index.theme; do
     if [[ ! -s "$source_root/$file" ]]; then
         printf 'Missing %s. Follow docs/LIVE-ISO.md before building.\n' "$file" >&2
         exit 1
     fi
 done
+
+sums=$(command -v sha256sum || echo "shasum -a 256")
+(cd "$source_root/beonux-fonts/fonts" && $sums --quiet -c SHA256SUMS) || { echo "The Beonux fonts do not match their recorded sums." >&2; exit 1; }
 
 mkdir -p "$airootfs/usr/bin" "$airootfs/usr/lib/systemd/user"
 mkdir -p "$dest/beonux/shell" "$dest/icons" "$airootfs/etc/zsh" "$airootfs/etc/profile.d" "$airootfs/etc/ssh/ssh_config.d"
@@ -41,6 +45,15 @@ install -m755 "$source_root/beonux-settings/usr/bin/beonux-assist" "$airootfs/us
 install -m755 "$source_root/beonux-settings/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
 install -m644 "$source_root/beonux-settings/usr/lib/systemd/user/beonux-ai.service" \
     "$airootfs/usr/lib/systemd/user/beonux-ai.service"
+
+# GTK, Qt and the shell share one set of fonts in both live and installed sessions.
+for family in beonux-sans beonux-sans-mono beonux-sans-languages; do
+    install -d "$dest/fonts/$family" "$dest/licenses/$family"
+    install -m644 "$source_root/beonux-fonts/fonts/$family/"*.ttf "$dest/fonts/$family/"
+    install -m644 "$source_root/beonux-fonts/fonts/$family/OFL.txt" "$dest/licenses/$family/OFL.txt"
+done
+install -d "$airootfs/etc/fonts/conf.d"
+install -m644 "$source_root/beonux-settings/etc/fonts/conf.d/60-beonux.conf" "$airootfs/etc/fonts/conf.d/60-beonux.conf"
 
 # Stage Shift+Tab Zsh assistant, AI env defaults, and PQC SSH policy if present
 for rel in etc/zsh/beonux-shift-tab.zsh etc/zsh/zshrc etc/profile.d/95-beonux-ai-env.sh etc/ssh/ssh_config.d/10-beonux-pqc.conf; do
