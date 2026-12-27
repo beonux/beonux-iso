@@ -2,6 +2,7 @@ TIER ?= beonux-v3
 .PHONY: check test iso verify test-vm
 
 check:
+	@python3 scripts/check-diagrams.py
 	@python3 scripts/check-readme.py
 	@bash -n buildiso.sh
 	@bash -n testiso.sh
