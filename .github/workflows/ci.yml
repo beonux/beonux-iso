@@ -25,4 +25,4 @@ jobs:
       - name: Check README structure and links
         run: python3 scripts/check-readme.py
       - name: Run repository checks and unit tests
-        run: make test
+        run: make test coverage
