@@ -319,12 +319,13 @@ class TestBeonuxISOTools(unittest.TestCase):
         src = self.dir / "src"
         airootfs = self.dir / "airootfs"
         files = {
-            "beonux-settings/usr/bin/beonux-assist": "#!/usr/bin/env python3\n",
+            "beonux-ai/usr/bin/beonux-assist": "#!/usr/bin/env python3\n",
+            "beonux-ai/usr/share/applications/beonux-ai-setup.desktop": "[Desktop Entry]\n",
             "beonux-settings/usr/bin/beonux-search": "#!/usr/bin/env python3\n",
-            "beonux-settings/usr/lib/systemd/user/beonux-ai.service": "[Unit]\n",
+            "beonux-ai/usr/lib/systemd/user/beonux-ai.service": "[Unit]\n",
             "beonux-settings/etc/zsh/beonux-shift-tab.zsh": "# shift-tab\n",
             "beonux-settings/etc/zsh/zshrc": "# zshrc\n",
-            "beonux-settings/etc/profile.d/95-beonux-ai-env.sh": "export OLLAMA_HOST=http://127.0.0.1:11434\n",
+            "beonux-ai/etc/profile.d/95-beonux-ai-env.sh": "export OLLAMA_HOST=http://127.0.0.1:11434\n",
             "beonux-settings/etc/ssh/ssh_config.d/10-beonux-pqc.conf": "Host *\n",
             "beonux-settings/usr/share/beonux/niri/config.kdl": "overview { backdrop-color \"#0d0d18\" }\n",
             "beonux-settings/usr/share/beonux/dms/settings.json": "{}\n",
@@ -340,7 +341,7 @@ class TestBeonuxISOTools(unittest.TestCase):
             "beonux-shell/build/shell/Common/Beonux.js": "// palette",
             "beonux-shell/build/shell/DCommon/Widgets/Symbols.js": "// icons",
             "beonux-shell/build/shell/DMSShell.qml": "import QtQuick\n",
-            "beonux-shell/shell/PLUGINS/BeonuxAI/plugin.json": "{\"id\":\"beonuxAI\"}\n",
+            "beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json": "{\"id\":\"beonuxAI\"}\n",
             "beonux-icons/themes/beonux/index.theme": "[Icon Theme]\n",
             "beonux-icons/themes/beonux-dark/index.theme": "[Icon Theme]\n",
         }
@@ -390,6 +391,8 @@ class TestBeonuxISOTools(unittest.TestCase):
             "usr/share/beonux/offline-images/beonux-v3_0.0.1.raw.zst",
             "usr/share/beonux/keys/beonux-release.pub",
             "usr/lib/systemd/user/beonux-ai.service",
+            "usr/share/applications/beonux-ai-setup.desktop",
+            "etc/profile.d/95-beonux-ai-env.sh",
             "etc/zsh/beonux-shift-tab.zsh",
             "etc/ssh/ssh_config.d/10-beonux-pqc.conf",
             "usr/share/beonux/niri/config.kdl",

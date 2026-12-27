@@ -20,7 +20,9 @@ else
     exit 1
 fi
 
-for file in beonux-settings/usr/{bin/beonux-assist,bin/beonux-search,lib/systemd/user/beonux-ai.service} \
+for file in beonux-settings/usr/bin/beonux-search \
+            beonux-ai/usr/{bin/beonux-assist,lib/systemd/user/beonux-ai.service,share/applications/beonux-ai-setup.desktop} \
+            beonux-ai/etc/profile.d/95-beonux-ai-env.sh beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json \
             "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
             "$shell"/{DMSShell.qml,Common/Beonux.js,DCommon/Widgets/Symbols.js} \
             beonux-fonts/fonts/{SHA256SUMS,beonux-sans/OFL.txt,beonux-sans-mono/OFL.txt,beonux-sans-languages/OFL.txt} \
@@ -40,11 +42,15 @@ cp -a "$source_root/$settings/." "$dest/beonux/"
 cp -a "$source_root/$shell/." "$dest/beonux/shell/"
 cp -a "$source_root/$icons/"{beonux,beonux-dark} "$dest/icons/"
 
-# Stage offline AI assistant, SQLite FTS5 shared search, and loopback llama.cpp user unit
-install -m755 "$source_root/beonux-settings/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
+# Stage the shared search from beonux-settings and the offline assistant from beonux-ai
 install -m755 "$source_root/beonux-settings/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
-install -m644 "$source_root/beonux-settings/usr/lib/systemd/user/beonux-ai.service" \
-    "$airootfs/usr/lib/systemd/user/beonux-ai.service"
+ai="$source_root/beonux-ai"
+mkdir -p "$dest/applications" "$dest/beonux/shell/PLUGINS"
+install -m755 "$ai/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
+install -m644 "$ai/usr/lib/systemd/user/beonux-ai.service" "$airootfs/usr/lib/systemd/user/beonux-ai.service"
+install -m644 "$ai/usr/share/applications/beonux-ai-setup.desktop" "$dest/applications/beonux-ai-setup.desktop"
+install -m644 "$ai/etc/profile.d/95-beonux-ai-env.sh" "$airootfs/etc/profile.d/95-beonux-ai-env.sh"
+cp -a "$ai/shell/PLUGINS/BeonuxAI" "$dest/beonux/shell/PLUGINS/"
 
 # GTK, Qt and the shell share one set of fonts in both live and installed sessions.
 for family in beonux-sans beonux-sans-mono beonux-sans-languages; do
@@ -55,19 +61,12 @@ done
 install -d "$airootfs/etc/fonts/conf.d"
 install -m644 "$source_root/beonux-settings/etc/fonts/conf.d/60-beonux.conf" "$airootfs/etc/fonts/conf.d/60-beonux.conf"
 
-# Stage Shift+Tab Zsh assistant, AI env defaults, and PQC SSH policy if present
-for rel in etc/zsh/beonux-shift-tab.zsh etc/zsh/zshrc etc/profile.d/95-beonux-ai-env.sh etc/ssh/ssh_config.d/10-beonux-pqc.conf; do
+# Stage Shift+Tab Zsh suggestions and PQC SSH policy if present
+for rel in etc/zsh/beonux-shift-tab.zsh etc/zsh/zshrc etc/ssh/ssh_config.d/10-beonux-pqc.conf; do
     if [[ -f "$source_root/beonux-settings/$rel" ]]; then
         install -m644 "$source_root/beonux-settings/$rel" "$airootfs/$rel"
     fi
 done
-
-# Stage Super+Space BeonuxAI Spotlight plugin
-plugin="$source_root/beonux-shell/shell/PLUGINS/BeonuxAI"
-if [[ -f "$plugin/plugin.json" ]]; then
-    mkdir -p "$dest/beonux/shell/PLUGINS"
-    cp -a "$plugin" "$dest/beonux/shell/PLUGINS/"
-fi
 
 # Stage live installer, local hardware check ("Try it on this Mac/PC"), and desktop entries
 mkdir -p "$airootfs/usr/local/bin" "$dest/applications"
