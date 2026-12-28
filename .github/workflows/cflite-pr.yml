@@ -6,11 +6,13 @@ on:
 
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   fuzzing:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Build Fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
