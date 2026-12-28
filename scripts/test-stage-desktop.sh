@@ -7,9 +7,8 @@ src="$tmp/repos"
 out="$tmp/live"
 settings=beonux-settings/usr
 for file in "$settings"/share/beonux/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
-            "$settings"/bin/beonux-search \
+            beonux-core/mkosi.extra/usr/bin/beonux-search \
             beonux-ai/usr/{bin/beonux-assist,lib/systemd/user/beonux-ai.service,share/applications/beonux-ai-setup.desktop} \
-            beonux-ai/etc/profile.d/95-beonux-ai-env.sh \
             beonux-fonts/fonts/{beonux-sans,beonux-sans-mono,beonux-sans-languages}/{sample.ttf,OFL.txt} \
             beonux-settings/etc/fonts/conf.d/60-beonux.conf \
             beonux-shell/build/shell/{DMSShell.qml,Common/Beonux.js} \
@@ -42,7 +41,6 @@ test -x "$out/usr/bin/beonux-search"
 test -s "$out/usr/lib/systemd/user/beonux-ai.service"
 test -s "$out/usr/share/beonux/shell/PLUGINS/BeonuxAI/plugin.json"
 test -s "$out/usr/share/applications/beonux-ai-setup.desktop"
-test -s "$out/etc/profile.d/95-beonux-ai-env.sh"
 test -s "$out/usr/share/beonux/niri/config.kdl"
 for theme in beonux beonux-dark; do
     test -s "$out/usr/share/icons/$theme/index.theme"

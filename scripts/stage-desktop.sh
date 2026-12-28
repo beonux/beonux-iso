@@ -16,9 +16,9 @@ if [[ ! -s "$source_root/$shell/DMSShell.qml" ]]; then
     exit 1
 fi
 
-for file in beonux-settings/usr/bin/beonux-search \
+for file in beonux-core/mkosi.extra/usr/bin/beonux-search \
             beonux-ai/usr/{bin/beonux-assist,lib/systemd/user/beonux-ai.service,share/applications/beonux-ai-setup.desktop} \
-            beonux-ai/etc/profile.d/95-beonux-ai-env.sh beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json \
+            beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json \
             "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
             "$shell"/{DMSShell.qml,Common/Beonux.js,DCommon/Widgets/Symbols.js} \
             beonux-fonts/fonts/{SHA256SUMS,beonux-sans/OFL.txt,beonux-sans-mono/OFL.txt,beonux-sans-languages/OFL.txt} \
@@ -38,14 +38,13 @@ cp -a "$source_root/$settings/." "$dest/beonux/"
 cp -a "$source_root/$shell/." "$dest/beonux/shell/"
 cp -a "$source_root/$icons/"{beonux,beonux-dark} "$dest/icons/"
 
-# Stage the shared search from beonux-settings and the offline assistant from beonux-ai
-install -m755 "$source_root/beonux-settings/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
+# Stage the shared search from beonux-core and the offline assistant from beonux-ai
+install -m755 "$source_root/beonux-core/mkosi.extra/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
 ai="$source_root/beonux-ai"
 mkdir -p "$dest/applications" "$dest/beonux/shell/PLUGINS"
 install -m755 "$ai/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
 install -m644 "$ai/usr/lib/systemd/user/beonux-ai.service" "$airootfs/usr/lib/systemd/user/beonux-ai.service"
 install -m644 "$ai/usr/share/applications/beonux-ai-setup.desktop" "$dest/applications/beonux-ai-setup.desktop"
-install -m644 "$ai/etc/profile.d/95-beonux-ai-env.sh" "$airootfs/etc/profile.d/95-beonux-ai-env.sh"
 cp -a "$ai/shell/PLUGINS/BeonuxAI" "$dest/beonux/shell/PLUGINS/"
 
 # GTK, Qt and the shell share one set of fonts in both live and installed sessions.
