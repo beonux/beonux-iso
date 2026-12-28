@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ast
 import glob
-import os
 import re
 import sys
 import unittest
@@ -15,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "fuzz"))
 
-import i18n_catalog
 import fuzz_i18n_and_manifest
+import i18n_catalog
 
 
 class TestQualityAssurance(unittest.TestCase):
