@@ -26,7 +26,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         """Function `tearDown`."""
         self.tmp.cleanup()
 
-    def test_install_detect_profiles_from_cpuinfo(self):
+    def test_the_installer_chooses_the_image_for_the_processor(self):
         """Verify x86-64-v3/v4/znver4 detection and strict rejection of SSE2-only CPUs."""
         v3_flags = "sse2 ssse3 sse4_1 sse4_2 popcnt cx16 lahf_lm avx avx2 bmi1 bmi2 f16c fma movbe xsave lzcnt"
         v4_flags = f"{v3_flags} avx512f avx512bw avx512cd avx512dq avx512vl"
@@ -60,7 +60,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertNotEqual(bad.returncode, 0)
         self.assertIn("Unsupported CPU", bad.stderr)
 
-    def test_install_validate_target_disk_guards(self):
+    def test_the_installer_refuses_an_unsuitable_disk(self):
         """Verify block-device safety rejects live medium, mounted disks, partitions, and tiny disks."""
         import json
 
@@ -136,7 +136,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertNotEqual(tiny.returncode, 0)
         self.assertIn("minimum 30.0 GB", tiny.stderr)
 
-    def test_install_offline_usb_mode_verifies_checksum_without_network(self):
+    def test_an_offline_install_checks_the_image_without_a_network(self):
         """Verify airplane-mode offline install validates local SHA256SUMS and rejects tampering."""
         offline_dir = self.dir / "offline_usb"
         offline_dir.mkdir()
@@ -180,7 +180,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         )
         self.assertNotEqual(bad.returncode, 0)
 
-    def test_hwcheck_distinguishes_passed_failed_and_untested_locally(self):
+    def test_the_hardware_check_tells_passed_from_failed_and_not_tested(self):
         """Verify beonux-hwcheck runs locally without mounting drives and classifies all probes."""
         import json
 
@@ -225,8 +225,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertEqual(data["checks"]["brightness"]["status"], "passed")
         self.assertEqual(data["checks"]["suspend"]["status"], "passed")
 
-    def test_install_dry_run_is_non_destructive(self):
-        """Function `test_install_dry_run_is_non_destructive`."""
+    def test_a_dry_run_of_the_installer_changes_nothing(self):
+        """Function `test_a_dry_run_of_the_installer_changes_nothing`."""
         meminfo = self.dir / "meminfo"
         meminfo.write_text("MemTotal: 8388608 kB\n")
         res = subprocess.run(
@@ -239,8 +239,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertIn("Stable internet required", res.stderr)
         self.assertNotIn("Flashing", res.stdout)
 
-    def test_verify_iso_accepts_valid_and_rejects_corrupt_checksum(self):
-        """Function `test_verify_iso_accepts_valid_and_rejects_corrupt_checksum`."""
+    def test_only_an_iso_with_the_right_checksum_is_accepted(self):
+        """Function `test_only_an_iso_with_the_right_checksum_is_accepted`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         payload = b"beonux-live-iso-mock-image-v0.0.1"
         iso.write_bytes(payload)
@@ -263,8 +263,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         )
         self.assertNotEqual(bad.returncode, 0)
 
-    def test_flash_usb_dry_run_requires_valid_checksum(self):
-        """Function `test_flash_usb_dry_run_requires_valid_checksum`."""
+    def test_a_usb_stick_is_not_written_without_the_right_checksum(self):
+        """Function `test_a_usb_stick_is_not_written_without_the_right_checksum`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         iso.write_bytes(b"beonux-usb-test")
         # Fails without .sha256
@@ -286,8 +286,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertEqual(ok.returncode, 0, ok.stderr)
         self.assertIn("[dry-run]", ok.stdout)
 
-    def test_qemu_dry_run_builds_live_uefi_command(self):
-        """Function `test_qemu_dry_run_builds_live_uefi_command`."""
+    def test_the_dry_run_shows_the_command_of_the_virtual_machine(self):
+        """Function `test_the_dry_run_shows_the_command_of_the_virtual_machine`."""
         iso = self.dir / "beonux-desktop-0.0.1.iso"
         iso.write_bytes(b"iso")
         res = subprocess.run(
@@ -314,8 +314,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         left_out = re.findall(r"(?m)^NoExtract +=(.*)$", (archiso / "pacman.conf").read_text(encoding="utf-8"))
         self.assertEqual({path.strip() for path in left_out}, {"usr/share/fonts/Adwaita/*", "usr/lib/kitty/fonts/SymbolsNerdFontMono-Regular.ttf"})
 
-    def test_stage_desktop_stages_full_live_airootfs(self):
-        """Function `test_stage_desktop_stages_full_live_airootfs`."""
+    def test_the_live_system_gets_every_file_of_the_desktop(self):
+        """Function `test_the_live_system_gets_every_file_of_the_desktop`."""
         src = self.dir / "src"
         airootfs = self.dir / "airootfs"
         files = {
@@ -400,7 +400,7 @@ class TestBeonuxISOTools(unittest.TestCase):
         ):
             self.assertTrue((airootfs / expected).is_file(), f"missing staged {expected}")
 
-    def test_install_authenticates_cryptographic_release_signature(self):
+    def test_the_installer_refuses_a_release_with_a_wrong_signature(self):
         """Verify offline installer authenticates Ed25519 signature on SHA256SUMS and rejects forgery."""
         offline_dir = self.dir / "signed_usb"
         offline_dir.mkdir()
@@ -453,8 +453,8 @@ class TestBeonuxISOTools(unittest.TestCase):
         self.assertNotEqual(missing_sig.returncode, 0)
         self.assertIn("signature or public key is missing", missing_sig.stderr)
 
-    def test_archiso_packages_include_core_mvp(self):
-        """Function `test_archiso_packages_include_core_mvp`."""
+    def test_the_live_system_lists_the_packages_it_needs(self):
+        """Function `test_the_live_system_lists_the_packages_it_needs`."""
         pkgs = {
             line.strip()
             for line in (ROOT / "archiso" / "packages.x86_64").read_text(encoding="utf-8").splitlines()
@@ -463,9 +463,9 @@ class TestBeonuxISOTools(unittest.TestCase):
         for required in ("linux-cachyos", "linux-lts", "linux-t2", "niri", "quickshell", "fuse2", "fuse3", "distrobox", "podman", "tmux", "llama-cpp"):
             self.assertIn(required, pkgs, f"missing package {required}")
 
-    def test_cachyos_live_iso_boot_and_readonly_invariants(self):
+    def test_the_live_system_has_its_start_files_and_stays_unchanged(self):
         # Ventoy loopback + UEFI systemd-boot entries + root buildiso.sh/testiso.sh
-        """Function `test_cachyos_live_iso_boot_and_readonly_invariants`."""
+        """Function `test_the_live_system_has_its_start_files_and_stays_unchanged`."""
         for rel in (
             "buildiso.sh",
             "testiso.sh",
