@@ -25,7 +25,7 @@ jobs:
       - name: Check README structure and links
         run: python3 scripts/check-readme.py
       - name: Run repository checks and unit tests
-        run: make test coverage
+        run: make test coverage bench
 
   python:
     name: Python lint (ruff)
