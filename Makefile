@@ -4,6 +4,7 @@ TIER ?= beonux-v3
 check:
 	@python3 scripts/check-diagrams.py
 	@python3 scripts/check-readme.py
+	@python3 scripts/check-name.py
 	@bash -n buildiso.sh
 	@bash -n testiso.sh
 	@bash -n archiso/profiledef.sh

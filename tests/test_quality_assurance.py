@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import ast
 import glob
-import os
 import re
 import sys
 import unittest
@@ -15,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "fuzz"))
 
-import i18n_catalog
 import fuzz_i18n_and_manifest
+import i18n_catalog
 
 
 class TestQualityAssurance(unittest.TestCase):
@@ -37,7 +36,7 @@ class TestQualityAssurance(unittest.TestCase):
             for loc in i18n_catalog.LOCALES:
                 tpl = i18n_catalog.CATALOG[loc][key]
                 self.assertTrue(tpl.strip(), f"empty {loc}:{key}")
-                self.assertNotIn("Beonux", tpl, f"capitalized brand in {loc}:{key}")
+                self.assertNotRegex(tpl, r"(?<![-/.])\bbeonux\b(?!-[a-z])", f"the name in {loc}:{key}")
                 self.assertEqual(i18n_catalog.extract_placeholders(tpl), base_ph, f"placeholder mismatch {loc}:{key}")
                 rendered = i18n_catalog.translate(loc, key, "0.0.1")
                 self.assertIn("0.0.1", rendered)
