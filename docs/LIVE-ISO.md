@@ -7,7 +7,7 @@ The v0.0.1 branch contains a build recipe. Start in a disposable UEFI virtual ma
 Use a disposable x86-64 Arch Linux builder with archiso, mkinitcpio-archiso, squashfs-tools, xorriso, GRUB, Git, Make and Python 3. Review the six checkouts before running a privileged build. From an empty directory, run
 
 ```sh
-for repo in beonux-iso beonux-settings beonux-ai beonux-shell beonux-fonts; do
+for repo in beonux-iso beonux-core beonux-ai beonux-shell beonux-fonts; do
     git clone --branch feat/v0.0.1 --recurse-submodules "https://github.com/beonux/$repo.git"
 done
 git clone https://github.com/beonux/beonux-icons.git

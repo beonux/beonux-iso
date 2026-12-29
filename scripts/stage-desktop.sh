@@ -7,7 +7,9 @@ airootfs=${2:?expected airootfs directory}
 offline_images_dir=${3:-${BEONUX_OFFLINE_IMAGES_DIR:-}}
 iso_repo_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dest="$airootfs/usr/share"
-settings=beonux-settings/usr/share/beonux
+# The same files that the image has.
+system=beonux-core/mkosi.extra
+settings=$system/usr/share/beonux
 icons=beonux-icons/themes
 
 shell=beonux-shell/build/shell
@@ -16,7 +18,7 @@ if [[ ! -s "$source_root/$shell/DMSShell.qml" ]]; then
     exit 1
 fi
 
-for file in beonux-core/mkosi.extra/usr/bin/beonux-search \
+for file in "$system"/{usr/bin/beonux-search,etc/fonts/conf.d/60-beonux.conf} \
             beonux-ai/usr/{bin/beonux-assist,lib/systemd/user/beonux-ai.service,share/applications/beonux-ai-setup.desktop} \
             beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json \
             "$settings"/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
@@ -39,7 +41,7 @@ cp -a "$source_root/$shell/." "$dest/beonux/shell/"
 cp -a "$source_root/$icons/"{beonux,beonux-dark} "$dest/icons/"
 
 # Stage the shared search from beonux-core and the offline assistant from beonux-ai
-install -m755 "$source_root/beonux-core/mkosi.extra/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
+install -m755 "$source_root/$system/usr/bin/beonux-search" "$airootfs/usr/bin/beonux-search"
 ai="$source_root/beonux-ai"
 mkdir -p "$dest/applications" "$dest/beonux/shell/PLUGINS"
 install -m755 "$ai/usr/bin/beonux-assist" "$airootfs/usr/bin/beonux-assist"
@@ -54,12 +56,12 @@ for family in beonux-sans beonux-sans-mono beonux-sans-languages; do
     install -m644 "$source_root/beonux-fonts/fonts/$family/OFL.txt" "$dest/licenses/$family/OFL.txt"
 done
 install -d "$airootfs/etc/fonts/conf.d"
-install -m644 "$source_root/beonux-settings/etc/fonts/conf.d/60-beonux.conf" "$airootfs/etc/fonts/conf.d/60-beonux.conf"
+install -m644 "$source_root/$system/etc/fonts/conf.d/60-beonux.conf" "$airootfs/etc/fonts/conf.d/60-beonux.conf"
 
 # Stage Shift+Tab Zsh suggestions and PQC SSH policy if present
 for rel in etc/zsh/beonux-shift-tab.zsh etc/zsh/zshrc etc/ssh/ssh_config.d/10-beonux-pqc.conf; do
-    if [[ -f "$source_root/beonux-settings/$rel" ]]; then
-        install -m644 "$source_root/beonux-settings/$rel" "$airootfs/$rel"
+    if [[ -f "$source_root/$system/$rel" ]]; then
+        install -m644 "$source_root/$system/$rel" "$airootfs/$rel"
     fi
 done
 

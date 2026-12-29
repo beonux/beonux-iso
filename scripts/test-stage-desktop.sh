@@ -5,12 +5,12 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 src="$tmp/repos"
 out="$tmp/live"
-settings=beonux-settings/usr
+settings=beonux-core/mkosi.extra/usr
 for file in "$settings"/share/beonux/{niri/config.kdl,dms/settings.json,kitty/kitty.conf,yazi/theme.toml} \
             beonux-core/mkosi.extra/usr/bin/beonux-search \
             beonux-ai/usr/{bin/beonux-assist,lib/systemd/user/beonux-ai.service,share/applications/beonux-ai-setup.desktop} \
             beonux-fonts/fonts/{beonux-sans,beonux-sans-mono,beonux-sans-languages}/{sample.ttf,OFL.txt} \
-            beonux-settings/etc/fonts/conf.d/60-beonux.conf \
+            beonux-core/mkosi.extra/etc/fonts/conf.d/60-beonux.conf \
             beonux-shell/build/shell/{DMSShell.qml,Common/Beonux.js} \
             beonux-ai/shell/PLUGINS/BeonuxAI/plugin.json \
             beonux-icons/themes/{beonux,beonux-dark}/index.theme; do
